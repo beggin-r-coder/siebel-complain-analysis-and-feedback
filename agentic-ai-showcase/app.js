@@ -197,7 +197,7 @@ const Anim = {
   reveal(root, scope, startDelay = 0) {
     const els = $$('.rv, .rv-scale', root);
     els.forEach((el, i) => { if (!el.style.getPropertyValue('--i')) el.style.setProperty('--i', String(el.dataset.i !== undefined ? el.dataset.i : i)); });
-    return scope.wait(startDelay).then(() => { els.forEach(el => el.classList.add('in')); });
+    return scope.wait(startDelay).then(() => { els.forEach(el => el.classList.add('in')); }, e => { if (!isCancel(e)) throw e; });
   },
   /** Prepare an SVG path for stroke drawing. */
   prepDraw(path) { const len = path.getTotalLength(); path.style.strokeDasharray = len + ' ' + len; path.style.strokeDashoffset = len; return len; },
@@ -217,7 +217,7 @@ const Anim = {
   },
   /** Send a glowing packet along an SVG path. */
   packet(path, scope, opts = {}) {
-    const { color = '#38BDF8', ms = 900, reverse = false, r = 4.5, layer, trail = true } = opts;
+    const { color = '#4F8CFF', ms = 900, reverse = false, r = 4.5, layer, trail = true } = opts;
     const svg = layer || path.ownerSVGElement;
     const len = path.getTotalLength();
     const g = s('g', { class: 'packet' });
@@ -309,65 +309,51 @@ function iconG(name, x, y, size = 20, cls = 'ico') {
 /** Arrowhead marker definitions for a diagram. */
 function arrowDefs(svg, prefix) {
   const defs = s('defs');
-  const colors = { cyan: '#38BDF8', violet: '#A78BFA', green: '#34D399', amber: '#FBBF24', red: '#F87171', base: '#475569', teal: '#5EEAD4' };
+  const colors = { cyan: '#4F8CFF', violet: '#9D7BFF', green: '#2FCB8A', amber: '#F5B53D', red: '#F25C62', base: '#4A525E', teal: '#45D6C4' };
   for (const k in colors) {
     defs.appendChild(s('marker', { id: `${prefix}-${k}`, viewBox: '0 0 10 10', refX: 8.5, refY: 5, markerWidth: 7, markerHeight: 7, orient: 'auto-start-reverse' }, [s('path', { d: 'M0 0L10 5L0 10z', fill: colors[k] })]));
   }
   svg.appendChild(defs);
   return colors;
 }
-const COLORS = { cyan: '#38BDF8', violet: '#A78BFA', green: '#34D399', amber: '#FBBF24', red: '#F87171', pink: '#F0ABFC', teal: '#5EEAD4', slate: '#94A3B8' };
+const COLORS = { cyan: '#4F8CFF', violet: '#9D7BFF', green: '#2FCB8A', amber: '#F5B53D', red: '#F25C62', pink: '#EE8FD0', teal: '#45D6C4', slate: '#9AA3B0' };
 
 /* ======================================================================
    6. AMBIENT CANVAS — subtle enterprise node network
    ====================================================================== */
 const Ambient = {
-  canvas: null, ctx: null, nodes: [], packets: [], w: 0, h: 0, intensity: 0.55, target: 0.55, dpr: 1,
+  // Quiet "blueprint" backdrop: a fine dot grid under a soft cobalt/teal wash.
+  // Static by design; it only redraws on resize or when the per-scene intensity changes.
+  canvas: null, ctx: null, w: 0, h: 0, intensity: 0.55, target: 0.55, drawn: -1, dpr: 1,
   init() {
     this.canvas = $('#ambient'); this.ctx = this.canvas.getContext('2d');
     this.resize(); window.addEventListener('resize', () => this.resize());
-    let seed = 7; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
-    const count = Clock.reduced ? 26 : 46;
-    this.nodes = Array.from({ length: count }, () => ({ x: rnd(), y: rnd(), vx: (rnd() - .5) * 0.000012, vy: (rnd() - .5) * 0.000012, r: 1 + rnd() * 1.6 }));
-    this.rnd = rnd;
-    Clock.frames.add({ fn: dt => this.tick(dt) });
+    Clock.frames.add({ fn: () => this.tick() });
   },
   resize() {
-    this.dpr = Math.min(window.devicePixelRatio || 1, 1.5);
+    this.dpr = Math.min(window.devicePixelRatio || 1, 2);
     this.w = window.innerWidth; this.h = window.innerHeight;
     this.canvas.width = this.w * this.dpr; this.canvas.height = this.h * this.dpr;
     this.ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+    this.drawn = -1;
   },
   setIntensity(v) { this.target = v; },
-  tick(dt) {
+  tick() {
     if (document.hidden) return;
-    this.intensity += (this.target - this.intensity) * 0.04;
-    const { ctx, w, h } = this; const I = this.intensity;
+    this.intensity += (this.target - this.intensity) * (Clock.reduced ? 1 : 0.06);
+    if (Math.abs(this.intensity - this.drawn) < 0.004) return;
+    this.drawn = this.intensity;
+    const { ctx, w, h } = this; const I = 0.55 + this.intensity * 0.45;
     ctx.clearRect(0, 0, w, h);
-    const g = ctx.createRadialGradient(w * .5, h * .45, 0, w * .5, h * .45, Math.max(w, h) * .7);
-    g.addColorStop(0, 'rgba(14, 30, 58, 0.55)'); g.addColorStop(1, 'rgba(5, 9, 20, 0)');
-    ctx.fillStyle = g; ctx.fillRect(0, 0, w, h);
-    if (I < 0.02) return;
-    const N = this.nodes, maxD = Math.min(w, h) * 0.2;
-    for (const n of N) { if (!Clock.reduced) { n.x += n.vx * dt; n.y += n.vy * dt; } if (n.x < 0 || n.x > 1) n.vx *= -1; if (n.y < 0 || n.y > 1) n.vy *= -1; }
-    ctx.lineWidth = 1;
-    const links = [];
-    for (let i = 0; i < N.length; i++) for (let j = i + 1; j < N.length; j++) {
-      const a = N[i], b = N[j]; const dx = (a.x - b.x) * w, dy = (a.y - b.y) * h; const d = Math.hypot(dx, dy);
-      if (d < maxD) { const al = (1 - d / maxD) * 0.16 * I; ctx.strokeStyle = `rgba(56,189,248,${al})`; ctx.beginPath(); ctx.moveTo(a.x * w, a.y * h); ctx.lineTo(b.x * w, b.y * h); ctx.stroke(); links.push([a, b]); }
-    }
-    for (const n of N) { ctx.fillStyle = `rgba(148,197,255,${0.5 * I})`; ctx.beginPath(); ctx.arc(n.x * w, n.y * h, n.r, 0, Math.PI * 2); ctx.fill(); }
-    if (!Clock.reduced && links.length && this.packets.length < 7 && this.rnd() < 0.03) {
-      const [a, b] = links[Math.floor(this.rnd() * links.length)];
-      this.packets.push({ a, b, t: 0, c: this.rnd() < .25 ? '167,139,250' : '56,189,248' });
-    }
-    this.packets = this.packets.filter(p => {
-      p.t += dt / 1800; if (p.t >= 1) return false;
-      const x = lerp(p.a.x, p.b.x, p.t) * w, y = lerp(p.a.y, p.b.y, p.t) * h;
-      ctx.fillStyle = `rgba(${p.c},${0.85 * I})`; ctx.beginPath(); ctx.arc(x, y, 1.8, 0, Math.PI * 2); ctx.fill();
-      ctx.fillStyle = `rgba(${p.c},${0.18 * I})`; ctx.beginPath(); ctx.arc(x, y, 5, 0, Math.PI * 2); ctx.fill();
-      return true;
-    });
+    const wash = (x, y, r, rgb, a) => { const g = ctx.createRadialGradient(x, y, 0, x, y, r); g.addColorStop(0, `rgba(${rgb},${a * I})`); g.addColorStop(1, `rgba(${rgb},0)`); ctx.fillStyle = g; ctx.fillRect(0, 0, w, h); };
+    const R = Math.max(w, h);
+    wash(w * 0.12, h * 0.02, R * 0.62, '79,140,255', 0.20);
+    wash(w * 0.94, h * 0.98, R * 0.55, '45,197,180', 0.12);
+    const step = Math.max(22, Math.round(Math.min(w, h) / 34));
+    ctx.fillStyle = `rgba(154,163,176,${0.10 * I})`;
+    for (let y = step / 2; y < h; y += step) for (let x = step / 2; x < w; x += step) ctx.fillRect(x, y, 1, 1);
+    ctx.fillStyle = `rgba(154,163,176,${0.16 * I})`;
+    for (let y = step / 2; y < h; y += step * 4) for (let x = step / 2; x < w; x += step * 4) { ctx.fillRect(x - 3, y, 7, 1); ctx.fillRect(x, y - 3, 1, 7); }
   }
 };
 
@@ -581,7 +567,7 @@ const INTENTS = {
     label: 'Payment not reflected in available credit', goal: 'Explain why the payment is not yet reflected in available credit', required: ['payment', 'account', 'policy:payment'],
     strategy: [
       { key: 'payment', tool: 'getPaymentStatus', args: c => ({ accountToken: c.account, amount: c.amount || 15000 }), why: 'Confirm whether the payment was received and its settlement state' },
-      { key: 'account', tool: 'getAccountDetails', args: c => ({ accountToken: c.account }), why: 'Payment pending settlement — account limit context needed to explain available credit' },
+      { key: 'account', tool: 'getAccountDetails', args: c => ({ accountToken: c.account }), why: 'Payment pending settlement: account limit context needed to explain available credit' },
       { key: 'policy:payment', tool: 'searchKnowledgeBase', args: () => ({ query: 'payment settlement available credit restored', category: 'payment' }), why: 'Ground the explanation in the approved settlement policy' }
     ]
   },
@@ -589,7 +575,7 @@ const INTENTS = {
     label: 'Annual fee charged despite spend', goal: 'Explain whether the annual fee waiver applies', required: ['card', 'spend', 'policy:fee', 'rule:feeWaiver'],
     strategy: [
       { key: 'card', tool: 'getCardDetails', args: c => ({ cardToken: c.card }), why: 'Identify card product, fee and membership year' },
-      { key: 'spend', tool: 'getSpendSummary', args: c => ({ cardToken: c.card, period: 'MEMBERSHIP_YEAR' }), why: 'Fee waiver depends on spend — category breakdown required' },
+      { key: 'spend', tool: 'getSpendSummary', args: c => ({ cardToken: c.card, period: 'MEMBERSHIP_YEAR' }), why: 'Fee waiver depends on spend: category breakdown required' },
       { key: 'policy:fee', tool: 'searchKnowledgeBase', args: () => ({ query: 'annual fee waiver threshold eligible spend excluded', category: 'fee' }), why: 'Retrieve the applicable fee-waiver policy' },
       { key: 'rule:feeWaiver', rule: 'evaluateFeeWaiverRule', why: 'Exact eligibility must be computed deterministically, not by the model' }
     ]
@@ -606,8 +592,8 @@ const INTENTS = {
     label: 'Transaction missing from statement', goal: 'Locate the debited transaction and explain its statement status', required: ['txnRecord', 'policy:payment'],
     strategy: [
       { key: 'txnRecord', tool: 'getStatement', args: c => ({ accountToken: c.account, cycle: '2026-11' }), why: 'Check the November statement for the transaction', alternatives: [
-        { tool: 'getTransactionHistory', args: c => ({ accountToken: c.account, days: 30 }), why: 'Statement system unavailable — try transaction history (30 days)' },
-        { tool: 'getTransactionHistory', args: c => ({ accountToken: c.account, days: 90, source: 'ARCHIVE' }), why: 'History incomplete — try archive source (90 days)' }
+        { tool: 'getTransactionHistory', args: c => ({ accountToken: c.account, days: 30 }), why: 'Statement system unavailable: try transaction history (30 days)' },
+        { tool: 'getTransactionHistory', args: c => ({ accountToken: c.account, days: 90, source: 'ARCHIVE' }), why: 'History incomplete: try archive source (90 days)' }
       ] },
       { key: 'policy:payment', tool: 'searchKnowledgeBase', args: () => ({ query: 'settlement review escalate incomplete', category: 'payment' }), why: 'Retrieve escalation guidance' }
     ]
@@ -791,7 +777,7 @@ const AgentOrchestrator = {
         const verdict = ActionPolicyGate.evaluate(prop, { scope, budget });
         E('DENY', 'Tool rejected · ' + verdict.reason, { stage: 'validate', comp: ['gate'], node: 'gate', deny: true, target: 'account', span: 'Action Policy Gate', spanKind: 'gate', data: { proposal: prop, checks: verdict.checks, decision: 'DENY' }, audit: audit('TOOL_DENIED', 'getAccountDetails(ACC_TOKEN_778) · scope violation', 'deny') });
         E('GATE', 'Tool Executor not invoked · no enterprise system was called', { stage: 'validate', comp: ['gate', 'executor'], node: 'gate', data: { executorInvoked: false, enterpriseCalls: 0 } });
-        E('AUDIT', 'Security event recorded in sanitized audit log', { comp: ['orch'], node: 'orch', alert: { title: 'ACCESS DENIED', text: 'Requested account is outside the authorized customer scope. The model can propose an action — it cannot grant itself permission.' }, data: { event: 'SECURITY_SCOPE_VIOLATION', interactionId: sc.interactionId, requested: 'ACC_TOKEN_778', authorizedScope: scope.accounts } });
+        E('AUDIT', 'Security event recorded in sanitized audit log', { comp: ['orch'], node: 'orch', alert: { title: 'ACCESS DENIED', text: 'Requested account is outside the authorized customer scope. The model can propose an action; it cannot grant itself permission.' }, data: { event: 'SECURITY_SCOPE_VIOLATION', interactionId: sc.interactionId, requested: 'ACC_TOKEN_778', authorizedScope: scope.accounts } });
         security = 'Cross-account retrieval attempt blocked by Action Policy Gate (prompt-injection suspected).';
         break;
       }
@@ -1026,12 +1012,12 @@ const Presenter = {
     const scope = this.scope = new Scope(def.id);
     const ms = Clock.reduced ? 200 : 560 / Clock.speed;
     if (old) {
-      const oa = old.animate([{ opacity: 1, transform: 'none', filter: 'blur(0)' }, { opacity: 0, transform: Clock.reduced || dir === 0 ? 'none' : `translateX(${-dir * 60}px) scale(.985)`, filter: Clock.reduced ? 'blur(0)' : 'blur(6px)' }], { duration: ms * .8, easing: 'cubic-bezier(.4,0,.2,1)', fill: 'forwards' });
+      const oa = old.animate([{ opacity: 1, transform: 'none', filter: 'none' }, { opacity: 0, transform: Clock.reduced || dir === 0 ? 'none' : `translateX(${-dir * 60}px) scale(.985)`, filter: 'none' }], { duration: ms * .8, easing: 'cubic-bezier(.4,0,.2,1)', fill: 'forwards' });
       old.classList.add('leaving');
       oa.onfinish = () => old.remove();
       setTimeout(() => { if (old.isConnected) old.remove(); }, ms + 400);
     }
-    if (!first) sec.animate([{ opacity: 0, transform: Clock.reduced || dir === 0 ? 'none' : `translateX(${dir * 60}px) scale(1.01)`, filter: Clock.reduced ? 'blur(0)' : 'blur(8px)' }, { opacity: 1, transform: 'none', filter: 'blur(0)' }], { duration: ms, delay: ms * .25, easing: 'cubic-bezier(.16,1,.3,1)', fill: 'backwards' });
+    if (!first) sec.animate([{ opacity: 0, transform: Clock.reduced || dir === 0 ? 'none' : `translateX(${dir * 60}px) scale(1.01)`, filter: 'none' }, { opacity: 1, transform: 'none', filter: 'none' }], { duration: ms, delay: ms * .25, easing: 'cubic-bezier(.16,1,.3,1)', fill: 'backwards' });
     Ambient.setIntensity(def.ambient !== undefined ? def.ambient : 0.45);
     try { def.render(sec, scope, { replay: () => this.replay(), go: id => this.goId(id) }); } catch (e) { console.error('Scene render failed', def.id, e); }
     this.updateChrome();
@@ -1140,7 +1126,7 @@ const Presenter = {
     SCENES.forEach((sc, i) => {
       const b = h('button', { class: 'menu-item' + (i === this.idx ? ' cur' : '') }, [
         h('span', { class: 'n', text: pad2(i + 1) }),
-        h('span', null, [h('div', { class: 't', text: sc.title }), h('div', { class: 's', text: sc.short || '' }), COMPACT_PATH.includes(sc.id) ? h('div', { class: 'compact-tag', text: '● IN 5-MINUTE PATH' }) : null])
+        h('span', null, [h('div', { class: 't', text: sc.title }), h('div', { class: 's', text: sc.short || '' }), COMPACT_PATH.includes(sc.id) ? h('div', { class: 'compact-tag', text: 'In 5-minute path' }) : null])
       ]);
       b.addEventListener('click', () => { this.closeOverlays(); this.show(i, i >= this.idx ? 1 : -1); });
       g.appendChild(b);
@@ -1152,7 +1138,7 @@ const Presenter = {
 let toastT = null;
 function toast(msg) {
   let t = $('#toast');
-  if (!t) { t = h('div', { id: 'toast', style: { position: 'fixed', top: '62px', left: '50%', transform: 'translateX(-50%)', zIndex: 80, background: 'rgba(17,28,46,.96)', border: '1px solid rgba(148,163,184,.28)', borderRadius: '10px', padding: '8px 14px', fontSize: '13px', color: '#F1F5F9', transition: 'opacity .3s', pointerEvents: 'none' } }); document.body.appendChild(t); }
+  if (!t) { t = h('div', { id: 'toast', style: { position: 'fixed', top: '62px', left: '50%', transform: 'translateX(-50%)', zIndex: 80, background: 'rgba(24,29,38,.96)', border: '1px solid rgba(154,163,176,.28)', borderRadius: '10px', padding: '8px 14px', fontSize: '13px', color: '#EEF1F5', transition: 'opacity .3s', pointerEvents: 'none' } }); document.body.appendChild(t); }
   t.textContent = msg; t.style.opacity = '1';
   clearTimeout(toastT); toastT = setTimeout(() => { t.style.opacity = '0'; }, 2200);
 }
@@ -1161,18 +1147,13 @@ function toast(msg) {
    SCENE 01 — CINEMATIC OPENING
    ====================================================================== */
 function buildCore(size = 320, withOrbitNodes = true) {
-  const c = size / 2;
+  // A crisp "orchestrator hub": fine rings, one slowly turning segmented ring, solid core. No glow.
+  const c = size / 2, k = size / 320;
   const svg = s('svg', { viewBox: `0 0 ${size} ${size}`, 'aria-hidden': 'true' });
-  const defs = s('defs', null, [
-    s('radialGradient', { id: 'coreGrad' + size }, [s('stop', { offset: '0%', 'stop-color': '#E0F2FE', 'stop-opacity': '1' }), s('stop', { offset: '35%', 'stop-color': '#38BDF8', 'stop-opacity': '.9' }), s('stop', { offset: '100%', 'stop-color': '#A78BFA', 'stop-opacity': '0' })])
-  ]);
-  svg.appendChild(defs);
-  const k = size / 320;
   const rings = [
-    { r: 150 * k, cls: 'spin-c', stroke: 'rgba(148,163,184,.18)', dash: '2 6', w: 1 },
-    { r: 122 * k, cls: 'spin-a', stroke: 'rgba(56,189,248,.55)', dash: '120 30 40 30', w: 1.4 },
-    { r: 96 * k, cls: 'spin-b', stroke: 'rgba(167,139,250,.6)', dash: '60 18 10 18', w: 1.6 },
-    { r: 70 * k, cls: 'spin-a', stroke: 'rgba(56,189,248,.35)', dash: '4 8', w: 1.2 }
+    { r: 146 * k, cls: '', stroke: 'rgba(154,163,176,.16)', dash: 'none', w: 1 },
+    { r: 118 * k, cls: 'spin-c', stroke: 'rgba(79,140,255,.55)', dash: `${36 * k} ${10 * k}`, w: 2 },
+    { r: 90 * k, cls: '', stroke: 'rgba(45,197,180,.35)', dash: `${2 * k} ${7 * k}`, w: 1.4 }
   ];
   const ringEls = rings.map(r => {
     const g = s('g', { class: 'ring ' + r.cls, style: `transform-origin:${c}px ${c}px` });
@@ -1181,66 +1162,64 @@ function buildCore(size = 320, withOrbitNodes = true) {
   });
   const nodes = [];
   if (withOrbitNodes) {
-    const g = s('g', { class: 'ring spin-c', style: `transform-origin:${c}px ${c}px` });
-    for (let i = 0; i < 8; i++) {
-      const a = i / 8 * Math.PI * 2; const x = c + Math.cos(a) * 122 * k, y = c + Math.sin(a) * 122 * k;
-      g.appendChild(s('line', { x1: c, y1: c, x2: x, y2: y, stroke: 'rgba(56,189,248,.12)', 'stroke-width': 1 }));
-      const n = s('circle', { cx: x, cy: y, r: 4.5 * k, fill: i % 3 === 0 ? '#A78BFA' : i % 3 === 1 ? '#38BDF8' : '#34D399' });
+    const g = s('g', { class: 'ring', style: `transform-origin:${c}px ${c}px` });
+    const COL = ['#4F8CFF', '#2DC5B4', '#9D7BFF', '#2FCB8A'];
+    for (let i = 0; i < 4; i++) {
+      const a = (i / 4) * Math.PI * 2 - Math.PI / 4; const x = c + Math.cos(a) * 118 * k, y = c + Math.sin(a) * 118 * k;
+      const n = s('circle', { cx: x, cy: y, r: 6 * k, fill: '#0A0D12', stroke: COL[i], 'stroke-width': 2.2 });
       g.appendChild(n); nodes.push(n);
     }
     svg.appendChild(g); ringEls.push(g);
   }
-  const glow = s('circle', { cx: c, cy: c, r: 52 * k, fill: `url(#coreGrad${size})`, class: 'core-pulse', opacity: .9 });
-  const core = s('circle', { cx: c, cy: c, r: 22 * k, fill: '#0B1220', stroke: '#BAE6FD', 'stroke-width': 1.5 });
-  const inner = s('circle', { cx: c, cy: c, r: 8 * k, fill: '#E0F2FE' });
+  const glow = s('circle', { cx: c, cy: c, r: 58 * k, fill: 'rgba(79,140,255,.08)', stroke: 'rgba(79,140,255,.25)', 'stroke-width': 1 });
+  const core = s('circle', { cx: c, cy: c, r: 34 * k, fill: '#181D26', stroke: '#4F8CFF', 'stroke-width': 2 });
+  const inner = s('rect', { x: c - 9 * k, y: c - 9 * k, width: 18 * k, height: 18 * k, rx: 4 * k, fill: '#4F8CFF' });
   svg.appendChild(glow); svg.appendChild(core); svg.appendChild(inner);
   return { svg, rings: ringEls, nodes, glow, core, inner };
 }
 
 defineScene({
-  id: 'opening', title: 'Agentic AI', short: 'Cinematic opening · project objective', ambient: 0.7, autoMs: 9000,
+  id: 'opening', title: 'Agentic AI', short: 'Title · what the proposal covers', ambient: 0.7, autoMs: 11000,
   notes: {
-    say: 'Good morning. Today I will walk you through a proposed architecture for automating customer enquiry processing — not a chatbot on a database, but a governed agent that investigates, proves its answers with evidence, and stays inside strict enterprise controls.',
-    points: ['Context: proposed use case for SBI Card CardOne enquiries arriving in Oracle Siebel CRM.', 'Backend proposal: Java 21, Spring Boot, Spring AI.', 'Everything you will see is a simulation on synthetic data — no real systems are connected.', 'The three verbs — Understand, Investigate, Resolve — are the spine of the talk.'],
-    demo: 'Press Begin Experience, Space, or → to continue. "Skip intro" completes the animation instantly.'
+    say: 'Good morning. This is a proposed architecture for automating customer enquiry processing. It is not a chatbot on a database: it is a governed agent that investigates, backs every answer with evidence, and stays inside strict enterprise controls.',
+    points: ['Context: proposed use case for SBI Card CardOne enquiries arriving in Oracle Siebel CRM.', 'Backend proposal: Java 21, Spring Boot, Spring AI.', 'Everything you will see is a simulation on synthetic data. No real systems are connected.', 'The preview on the right is the same investigation you will see in full in the live demo.'],
+    demo: 'Press Start presentation, Space or → to continue. "Open live demo" jumps straight to scene 8.'
   },
   render(root, scope, ctx) {
     root.classList.add('opening');
-    const core = buildCore(320);
-    const wrap = h('div', { class: 'core-wrap' }, core.svg);
-    const letters = 'AGENTIC AI'.split('').map(ch => h('span', { style: { display: 'inline-block', opacity: '0', transform: 'translateY(30px)', filter: 'blur(10px)' }, text: ch === ' ' ? ' ' : ch }));
-    const title = h('h1', { class: 'title-xl' }, letters);
-    const sub = h('p', { class: 'title-sub rv', text: 'Intelligent Enterprise Enquiry Processing' });
-    const line = h('p', { class: 'title-line rv', text: 'A governed architecture for automated, evidence-driven customer support.' });
-    const kw = ['Understand', 'Investigate', 'Resolve'].map(w => h('span', { class: 'rv' }, [h('b', { text: w.charAt(0) }), w.slice(1) + '.']));
-    const begin = h('button', { class: 'btn primary begin-btn rv', onclick: () => Presenter.next() }, ['Begin Experience', iconSvg('txn', 18)]);
-    const foot = h('div', { class: 'opening-foot rv', text: 'Proposed Enterprise Architecture  |  CardOne Enquiry Automation' });
-    const skip = h('button', { class: 'btn sm skip-btn', text: 'Skip intro ›' });
-    root.append(wrap, title, sub, line, h('div', { class: 'keywords' }, kw), begin, foot, skip);
-    const allRv = [sub, line, ...kw, begin, foot];
-    const finish = () => {
-      core.svg.style.opacity = '1'; core.rings.forEach(r => { r.style.opacity = '1'; });
-      letters.forEach(l => { l.style.transition = 'none'; l.style.opacity = '1'; l.style.transform = 'none'; l.style.filter = 'none'; });
-      allRv.forEach(e => { e.style.transitionDelay = '0s'; e.classList.add('in'); });
-      skip.style.display = 'none';
-    };
-    skip.addEventListener('click', () => { scope.cancel(); finish(); });
-    core.svg.style.opacity = '0'; core.svg.style.transition = 'opacity 1.2s';
-    core.rings.forEach(r => { r.style.opacity = '0'; r.style.transition = 'opacity .9s'; });
-    Ambient.intensity = 0; Ambient.setIntensity(0.7);
+    const fact = (k, v) => h('div', { class: 'open-fact' }, [h('span', { text: k }), h('b', { text: v })]);
+    const left = h('div', { class: 'open-left' }, [
+      h('div', { class: 'eyebrow rv' }, [h('span', { class: 'idx', text: '01' }), 'Architecture proposal · CardOne enquiry automation']),
+      h('h1', { class: 'open-title rv' }, ['Agentic AI for ', h('span', { class: 'hl', text: 'enterprise enquiry processing' })]),
+      h('p', { class: 'open-lede rv', text: 'A governed agent that investigates customer enquiries in Oracle Siebel CRM, answers only from evidence it has retrieved, and hands anything uncertain to a specialist.' }),
+      h('div', { class: 'open-facts rv' }, [fact('System of record', 'Oracle Siebel CRM'), fact('Proposed backend', 'Java 21 · Spring Boot · Spring AI'), fact('This demonstration', 'Simulated · synthetic data')]),
+      h('div', { class: 'btn-row open-cta rv' }, [
+        h('button', { class: 'btn primary', text: 'Start presentation', onclick: () => Presenter.next() }),
+        h('button', { class: 'btn', text: 'Open live demo', onclick: () => ctx.go('demo') })
+      ])
+    ]);
+    const status = h('span', { class: 'badge info plain', text: 'Investigating' });
+    const STEPS = [
+      ['api', 'getPaymentStatus', 'Received ₹15,000 · settlement pending'],
+      ['api', 'getAccountDetails', 'Available credit ₹20,000 of ₹1,00,000'],
+      ['kb', 'searchKnowledgeBase', 'KB-SOP-PAY-014 v3.2 · settlement policy'],
+      ['ok', 'Response validation', '8 of 8 checks passed'],
+      ['ok', 'Delivery', 'Email sent · FYI SR created']
+    ];
+    const rows = STEPS.map(([k, t, r], i) => h('li', { class: 'pv-row ' + k }, [h('span', { class: 'pv-n', text: String(i + 1) }), h('div', null, [h('b', { text: t }), h('span', { text: r })])]));
+    const preview = h('div', { class: 'open-preview card rv' }, [
+      h('div', { class: 'pv-head' }, [h('div', null, [h('div', { class: 'pv-id', text: 'INT-1001' }), h('div', { class: 'pv-title', text: 'Payment not reflected in available credit' })]), status]),
+      h('blockquote', { class: 'pv-quote', text: '“I paid ₹15,000 yesterday but my available credit limit has not increased.”' }),
+      h('div', { class: 'mini-label', text: 'Evidence gathered' }),
+      h('ol', { class: 'pv-steps' }, rows),
+      h('div', { class: 'pv-foot' }, [h('span', { text: 'Simulated run · synthetic data' }), h('span', { class: 'mono', text: 'budget 3 / 6' })])
+    ]);
+    root.append(h('div', { class: 'open-grid' }, [left, preview]));
+    Anim.reveal(root, scope, 90);
     scope.run(async sc => {
-      await sc.wait(350);
-      core.svg.style.opacity = '1';
-      for (const r of core.rings) { await sc.wait(170); r.style.opacity = '1'; }
-      await sc.wait(250);
-      letters.forEach((l, i) => { l.style.transition = `opacity .7s ${i * 60}ms, transform .9s cubic-bezier(.16,1,.3,1) ${i * 60}ms, filter .7s ${i * 60}ms`; l.style.opacity = '1'; l.style.transform = 'none'; l.style.filter = 'none'; });
-      await sc.wait(700);
-      [sub, line].forEach((e, i) => { e.style.setProperty('--i', String(i * 2)); e.classList.add('in'); });
-      await sc.wait(600);
-      kw.forEach((e, i) => { e.style.setProperty('--i', String(i * 3)); e.classList.add('in'); });
-      await sc.wait(700);
-      begin.classList.add('in'); foot.classList.add('in');
-      skip.style.display = 'none';
+      await sc.wait(Clock.reduced ? 0 : 1300);
+      for (const r of rows) { r.classList.add('on'); await sc.wait(Clock.reduced ? 0 : 520); }
+      status.textContent = 'Resolved'; status.className = 'badge ok plain';
     });
   }
 });
@@ -1251,8 +1230,8 @@ defineScene({
 defineScene({
   id: 'problem', title: 'Customer Support Today', short: 'Manual investigation workflow · Transform Workflow', autoMs: 22000,
   notes: {
-    say: 'Today, every enquiry email becomes a Siebel interaction that a support specialist must investigate by hand — switching between several enterprise systems, checking policy, and often waiting on supervisor review.',
-    points: ['Watch the email: each amber pause is a manual hand-off or context switch.', 'The six challenges below light up as the email reaches the stage that causes them.', 'We are deliberately not quoting operational statistics — this describes the shape of the work, not measured numbers.', 'Toggle "Transform Workflow" to morph the same pipeline into the proposed governed agent flow.'],
+    say: 'Today, every enquiry email becomes a Siebel interaction that a support specialist must investigate by hand, switching between several enterprise systems, checking policy, and often waiting on supervisor review.',
+    points: ['Watch the email: each amber pause is a manual hand-off or context switch.', 'The six challenges below light up as the email reaches the stage that causes them.', 'We are deliberately not quoting operational statistics; this describes the shape of the work, not measured numbers.', 'Toggle "Transform Workflow" to morph the same pipeline into the proposed governed agent flow.'],
     demo: 'Click "Replay" to re-run the email; flip the toggle to transform.'
   },
   render(root, scope) {
@@ -1283,7 +1262,7 @@ defineScene({
       { t: 'Time-consuming policy verification', d: 'Policies must be located and re-read for each case.' }
     ];
     const transformT = toggleEl('Transform Workflow', on => transform(on));
-    const replay = h('button', { class: 'btn sm', text: '↻ Replay', onclick: () => runManual() });
+    const replay = h('button', { class: 'btn sm', text: 'Replay', onclick: () => runManual() });
     root.appendChild(sceneHead(2, 'The challenge', 'Customer Support Today', 'Each enquiry is investigated by people moving between systems, documents and approvals.', h('div', { class: 'btn-row' }, [replay, transformT])));
     const stageEl = h('div', { class: 's2-stage' });
     const flow = h('div', { class: 's2-flow rv', style: { height: '240px' } });
@@ -1385,11 +1364,11 @@ defineScene({
   id: 'agentic', title: 'What Makes It Agentic?', short: 'Fixed rules vs goal-directed, bounded investigation', autoMs: 26000,
   notes: {
     say: 'Traditional automation executes a path someone drew in advance. An agent is given a goal and decides which approved action to take next, based on the evidence it has just received.',
-    points: ['Example: payment not reflected. The first action returns "payment received; settlement pending" — that evidence is what makes the agent decide it now needs account information.', 'Then it retrieves the applicable settlement policy before it answers.', 'Crucially, the agent chooses only among application-registered tools, under deterministic permissions and a call budget.', 'The agent does not merely generate an answer — it determines what information is required to answer accurately.'],
+    points: ['Example: payment not reflected. The first action returns "payment received; settlement pending"; that evidence is what makes the agent decide it now needs account information.', 'Then it retrieves the applicable settlement policy before it answers.', 'Crucially, the agent chooses only among application-registered tools, under deterministic permissions and a call budget.', 'The agent does not merely generate an answer; it determines what information is required to answer accurately.'],
     demo: '"Replay example" restarts the right-hand investigation.'
   },
   render(root, scope) {
-    const replay = h('button', { class: 'btn sm', text: '↻ Replay example', onclick: () => go() });
+    const replay = h('button', { class: 'btn sm', text: 'Replay example', onclick: () => go() });
     root.appendChild(sceneHead(3, 'The difference', 'What makes the system agentic?', null, replay));
     const grid = h('div', { class: 's3-grid' });
     // Left: rigid
@@ -1415,7 +1394,7 @@ defineScene({
     }
     const replanPath = s('path', { d: `M${pts[4].x} ${pts[4].y} Q${C} ${C + 10} ${pts[1].x} ${pts[1].y}`, class: 'edge amber', 'marker-end': 'url(#s3-amber)' });
     svg.appendChild(replanPath);
-    svg.appendChild(s('text', { x: C, y: C + 4, 'text-anchor': 'middle', fill: '#FBBF24', 'font-size': 11, 'letter-spacing': '.12em' }, 'BOUNDED LOOP'));
+    svg.appendChild(s('text', { x: C, y: C + 4, 'text-anchor': 'middle', fill: '#F5B53D', 'font-size': 11, 'letter-spacing': '.12em' }, 'BOUNDED LOOP'));
     const lnodes = names.map((n, i) => {
       const g = s('g', { class: 'lnode' }, [s('circle', { cx: pts[i].x, cy: pts[i].y, r: 34 }), ...n.split(' ').map((w, j, arr) => s('text', { x: pts[i].x, y: pts[i].y + 4 + (j - (arr.length - 1) / 2) * 14 }, w))]);
       svg.appendChild(g); return g;
@@ -1423,7 +1402,7 @@ defineScene({
     const trace = h('div', { class: 's3-trace' });
     const enq = h('div', { class: 's3-enq' }, [h('span', { class: 'muted small', text: 'CUSTOMER ENQUIRY · SYNTHETIC' }), h('br'), '“My payment has not been reflected in my available credit limit.”']);
     trace.appendChild(enq);
-    const right = h('div', { class: 'card s3-col rv', style: { borderColor: 'rgba(167,139,250,.35)' } }, [
+    const right = h('div', { class: 'card s3-col rv', style: { borderColor: 'rgba(157,123,255,.35)' } }, [
       h('h3', { text: 'Agentic AI' }), h('div', { class: 'd', text: 'Given a goal, it selects the next approved action based on the evidence just returned.' }),
       h('div', { class: 's3-loop-wrap' }, [h('div', { class: 's3-loop' }, svg), trace]),
       h('div', { class: 'bounded-note' }, [iconSvg('gate', 16), 'Dynamic reasoning remains bounded by application-defined tools, permissions and call budgets.'])
@@ -1439,9 +1418,9 @@ defineScene({
 
     let run = null;
     const steps = [
-      { act: 'Check Payment Status', tool: 'getPaymentStatus', ev: 'Payment received; settlement pending', eval: 'Insufficient — why is credit not restored?' },
+      { act: 'Check Payment Status', tool: 'getPaymentStatus', ev: 'Payment received; settlement pending', eval: 'Insufficient: why is credit not restored?' },
       { act: 'Check Account Information', tool: 'getAccountDetails', ev: 'Limit ₹1,00,000 · available ₹20,000', eval: 'Need policy to explain restoration' },
-      { act: 'Retrieve Applicable Settlement Policy', tool: 'searchKnowledgeBase', ev: 'Credit restored after successful settlement & checks', eval: 'Sufficient — all claims supported' }
+      { act: 'Retrieve Applicable Settlement Policy', tool: 'searchKnowledgeBase', ev: 'Credit restored after successful settlement & checks', eval: 'Sufficient: all claims supported' }
     ];
     const on = i => lnodes.forEach((g, j) => g.classList.toggle('on', j === i));
     function go() {
@@ -1459,7 +1438,7 @@ defineScene({
           await Anim.packet(arcs[1], sc, { color: COLORS.green, ms: 600 }); on(2); await sc.wait(500);
           el.querySelector('div').appendChild(h('div', { class: 'ev', text: '→ ' + st.ev })); await sc.wait(700);
           await Anim.packet(arcs[2], sc, { color: COLORS.cyan, ms: 600 }); on(3); await sc.wait(400);
-          el.querySelector('div').appendChild(h('div', { class: 'ev', style: { color: i < 2 ? '#FBBF24' : '#34D399' }, text: 'Evaluate: ' + st.eval })); await sc.wait(800);
+          el.querySelector('div').appendChild(h('div', { class: 'ev', style: { color: i < 2 ? '#F5B53D' : '#2FCB8A' }, text: 'Evaluate: ' + st.eval })); await sc.wait(800);
           if (i < 2) { await Anim.packet(arcs[3], sc, { color: COLORS.amber, ms: 500 }); on(4); await sc.wait(400); await Anim.packet(replanPath, sc, { color: COLORS.amber, ms: 650 }); }
         }
         on(-1);
@@ -1490,15 +1469,15 @@ const ARCH = (() => {
     N('gate', 'B', 4, 'Action Policy Gate', 'Deterministic authorization', 'gate', { layer: 'Security & Governance', resp: 'Evaluates every model-proposed tool call: approved tool, schema validity, customer scope, read-only, budget. Rejections are audited.', tech: 'Plain Java policy code (no LLM) · typed tool contracts · Spring Security context', why: 'The model can propose an action; it cannot grant itself permission. Authorization must be deterministic.', input: { tool: 'getPaymentStatus', arguments: { accountToken: 'ACC_TOKEN_001', amount: 15000 } }, output: { decision: 'ALLOW', checks: '5/5' } }),
     N('memory', 'C', 1, 'Runtime Memory', 'Evidence & answers', 'memory', { layer: 'AI Reasoning (state)', resp: 'Holds the investigation’s evidence, per-enquiry answers and decisions; checkpointed to durable state.', tech: 'Java execution context + persisted JSON checkpoint (Oracle DB / PostgreSQL)', why: 'Lets the agent reuse evidence across enquiries and lets a replacement worker resume after a crash.', input: { add: { ref: 'E1', tool: 'getPaymentStatus' } }, output: { evidence: 3, answers: 1 } }),
     N('orch', 'C', 2, 'Agent Orchestration', 'Goal → act → evaluate', 'brain', { layer: 'AI Reasoning', resp: 'Runs the bounded investigation loop: set goal, ask the LLM for the next action, route it through the gate, observe, assess sufficiency, replan or resolve.', tech: 'Spring AI ChatClient · structured output · tool callbacks · budget & replan limits', why: 'Separates reasoning (LLM) from control (application). The application owns the loop.', input: { intent: 'PAYMENT_NOT_REFLECTED', required: ['payment', 'account', 'policy'] }, output: { status: 'EVIDENCE_SUFFICIENT', toolCalls: 3 } }),
-    N('llm', 'C', 3, 'Enterprise LLM', 'Approved model endpoint', 'chip', { layer: 'AI Reasoning', resp: 'Classifies intents, proposes the next tool as structured JSON, drafts answers from supplied evidence and templates.', tech: 'Enterprise-approved LLM via Spring AI (vendor subject to approval)', why: 'Provides language understanding and flexible planning — but never holds credentials or direct data access.', input: { messages: 'sanitized enquiry + tool schemas + evidence' }, output: { tool: 'getAccountDetails', arguments: { accountToken: 'ACC_TOKEN_001' } } }),
+    N('llm', 'C', 3, 'Enterprise LLM', 'Approved model endpoint', 'chip', { layer: 'AI Reasoning', resp: 'Classifies intents, proposes the next tool as structured JSON, drafts answers from supplied evidence and templates.', tech: 'Enterprise-approved LLM via Spring AI (vendor subject to approval)', why: 'Provides language understanding and flexible planning, but never holds credentials or direct data access.', input: { messages: 'sanitized enquiry + tool schemas + evidence' }, output: { tool: 'getAccountDetails', arguments: { accountToken: 'ACC_TOKEN_001' } } }),
     N('rag', 'D', 2, 'Knowledge Base & RAG', 'Approved policies', 'book', { layer: 'Enterprise Integration (knowledge)', resp: 'Retrieves versioned, approved policy and SOP passages relevant to the enquiry, with document metadata.', tech: 'Document chunking · embeddings + vector search (optional) or keyword search for PoC', why: 'Answers must cite the current approved policy rather than the model’s general knowledge.', input: { query: 'payment settlement available credit', category: 'payment' }, output: { documentId: 'KB-SOP-PAY-014', version: 'v3.2', similarity: 0.88 } }),
-    N('tools', 'D', 3, 'Tool Registry & Executor', 'Typed, read-only tools', 'tool', { layer: 'Enterprise Integration', resp: 'Registry of strongly typed tools the agent may propose; the executor invokes only gate-approved calls with timeouts and retries.', tech: 'Spring AI tool definitions · Resilience4j (timeouts, retry, circuit breaker)', why: 'Least privilege: the model sees narrow, purpose-built tools — never SQL or raw endpoints.', input: { approvedCall: 'getPaymentStatus(ACC_TOKEN_001, 15000)' }, output: { status: 200, latencyMs: 212 } }),
+    N('tools', 'D', 3, 'Tool Registry & Executor', 'Typed, read-only tools', 'tool', { layer: 'Enterprise Integration', resp: 'Registry of strongly typed tools the agent may propose; the executor invokes only gate-approved calls with timeouts and retries.', tech: 'Spring AI tool definitions · Resilience4j (timeouts, retry, circuit breaker)', why: 'Least privilege: the model sees narrow, purpose-built tools, never SQL or raw endpoints.', input: { approvedCall: 'getPaymentStatus(ACC_TOKEN_001, 15000)' }, output: { status: 200, latencyMs: 212 } }),
     N('eil', 'D', 4, 'Enterprise Integration', 'Siebel BS · REST · SOAP', 'plug', { layer: 'Enterprise Integration', resp: 'Adapters to Siebel business services, card management, payments, statements and rewards systems, with mTLS/OAuth where supported.', tech: 'Spring WebClient / RestClient · JAX-WS for SOAP · OAuth 2.0 / mTLS', why: 'Centralizes protocol, credential and resilience concerns away from the agent.', input: { op: 'PaymentStatus.get', accountRef: 'resolved from token internally' }, output: { settlementStatus: 'PENDING', amount: 15000 } }),
     N('respgen', 'E', 0, 'Response Generation', 'Evidence-mapped draft', 'pen', { layer: 'Response & Execution', resp: 'Builds the customer response from approved templates and verified evidence, mapping every factual claim to an evidence reference.', tech: 'Spring AI with templates · deterministic values injected from evidence', why: 'Keeps numbers and facts exact while allowing natural language.', input: { answers: 2, template: 'PAY-PENDING' }, output: { claims: 7, evidenceMapped: 7 } }),
     N('validation', 'E', 1, 'Validation Layer', 'Grounding & safety', 'check', { layer: 'Response & Execution', resp: 'Checks coverage, evidence support, policy alignment, PII/PCI leakage, recipient authorization and unauthorized commitments.', tech: 'Deterministic checks + optional LLM-as-judge (advisory) · one bounded correction attempt', why: 'Nothing reaches a customer unless it is complete, grounded and safe; otherwise it goes to a human.', input: { draft: 'MAIL-INT-1001-v1' }, output: { valid: true, checks: '8/8' } }),
     N('email', 'E', 2, 'Enterprise Email', 'Outbox + idempotency', 'mail', { layer: 'Response & Execution', resp: 'Sends the authorized, consolidated email through the enterprise email service using a transactional outbox and request IDs.', tech: 'Transactional outbox table · idempotency key · delivery reconciliation', why: 'Survives crashes without duplicate emails (subject to email-service deduplication capabilities).', input: { requestId: 'MAIL-INT-1001-v1' }, output: { status: 'DELIVERED (simulated)' } }),
     N('fyi', 'E', 3, 'FYI SR Creation', 'One SR per enquiry', 'ticket', { layer: 'Response & Execution', resp: 'Creates an informational Service Request in Siebel for each resolved enquiry, linked to the interaction.', tech: 'Siebel Business Service / REST · idempotent create keyed by interaction + intent', why: 'Preserves the operational record and reporting that teams rely on today.', input: { interactionId: 'INT-1001', intent: 'PAYMENT_NOT_REFLECTED' }, output: { srNumber: 'SR-SYN-2026-011', type: 'FYI' } }),
-    N('manual', 'E', 4, 'Manual Review Queue', 'Safe escalation', 'person', { layer: 'Response & Execution', resp: 'Receives cases with insufficient evidence, exhausted budgets, failed validation or security flags — with the evidence already collected.', tech: 'Siebel queue / assignment rules', why: 'Every unresolved case has a safe path to a human; automation never guesses.', input: { reason: 'budget exhausted', evidence: 2 }, output: { assignedQueue: 'Specialist Review' } }),
+    N('manual', 'E', 4, 'Manual Review Queue', 'Safe escalation', 'person', { layer: 'Response & Execution', resp: 'Receives cases with insufficient evidence, exhausted budgets, failed validation or security flags, with the evidence already collected.', tech: 'Siebel queue / assignment rules', why: 'Every unresolved case has a safe path to a human; automation never guesses.', input: { reason: 'budget exhausted', evidence: 2 }, output: { assignedQueue: 'Specialist Review' } }),
     { id: 'audit', band: 'F', x: 552, y: BY.F - H / 2, w: 596, h: H, label: 'Audit & Monitoring', sub: 'Sanitized logs · metrics · traces · correlation IDs', icon: 'pulse', info: { layer: 'Monitoring & Persistence (cross-cutting)', resp: 'Records every decision, gate verdict, tool call and outcome without PII, and exposes metrics and distributed traces.', tech: 'OpenTelemetry · Micrometer · Prometheus · Grafana · append-only audit table', why: 'Operations, security and model governance all need explainable, correlated evidence of what happened.', input: { event: 'TOOL_DENIED', correlationId: 'INT-1005-CID' }, output: { stored: true, containsPII: false } } }
   ];
   const E = (id, from, to, color, d) => ({ id, from, to, color, d });
@@ -1543,7 +1522,7 @@ defineScene({
   render(root, scope) {
     const btns = {};
     const toolbar = h('div', { class: 'arch-toolbar' });
-    [['complete', 'Show Complete Architecture'], ['trace', '▶ Trace Request'], ['security', 'Security View'], ['ai', 'AI Reasoning View'], ['data', 'Data Flow View'], ['failure', 'Failure Recovery View'], ['reset', 'Reset View']].forEach(([k, l]) => {
+    [['complete', 'Complete architecture'], ['trace', 'Trace request'], ['security', 'Security'], ['ai', 'AI reasoning'], ['data', 'Data flow'], ['failure', 'Failure recovery'], ['reset', 'Reset']].forEach(([k, l]) => {
       btns[k] = h('button', { class: 'btn sm' + (k === 'trace' ? ' primary' : ''), text: l, onclick: () => action(k) });
       toolbar.appendChild(btns[k]);
     });
@@ -1578,13 +1557,13 @@ defineScene({
       edgeG.appendChild(p); edgeEls[e.id] = p;
     });
     // PII filter badge on the evidence-return path
-    const shield = s('g', { opacity: 0 }, [s('rect', { x: 724, y: 352, width: 52, height: 18, rx: 9, fill: '#06201A', stroke: '#34D399', 'stroke-width': 1 }), s('text', { x: 750, y: 365, 'text-anchor': 'middle', fill: '#6EE7B7', 'font-size': 10, 'font-weight': 700 }, 'PII filter')]);
+    const shield = s('g', { opacity: 0 }, [s('rect', { x: 724, y: 352, width: 52, height: 18, rx: 9, fill: '#072219', stroke: '#2FCB8A', 'stroke-width': 1 }), s('text', { x: 750, y: 365, 'text-anchor': 'middle', fill: '#74E0B0', 'font-size': 10, 'font-weight': 700 }, 'PII filter')]);
     edgeG.appendChild(shield);
     svg.addEventListener('click', () => resetView());
 
     const side = h('div', { class: 'arch-side rv' });
     const legend = h('div', { class: 'card card-pad' }, [h('div', { class: 'card-title', text: 'Connection legend' }), h('div', { class: 'legend' }, [
-      ['#38BDF8', 'Interaction & data flow'], ['#A78BFA', 'LLM reasoning requests'], ['#34D399', 'Approved tool execution'], ['#FBBF24', 'Replanning & exception handling'], ['#F87171', 'Rejected requests']
+      ['#4F8CFF', 'Interaction & data flow'], ['#9D7BFF', 'LLM reasoning requests'], ['#2FCB8A', 'Approved tool execution'], ['#F5B53D', 'Replanning & exception handling'], ['#F25C62', 'Rejected requests']
     ].map(([c, t]) => h('span', null, [h('i', { style: { borderColor: c } }), t])))]);
     const detail = h('div', { class: 'card detail-panel' });
     side.append(legend, detail);
@@ -1675,7 +1654,7 @@ defineScene({
           [['dpg'], ['e4'], 'Protect', 'OCR & Data Protection tokenizes card/account numbers and redacts names.'],
           [['orch'], ['e5'], 'Goal', 'The orchestrator receives only the sanitized enquiry and sets an investigation goal.'],
           [['llm'], ['e6'], 'Reason', 'The LLM classifies intent and proposes the next tool as structured JSON.', true],
-          [['gate'], ['e9'], 'Propose', 'The proposed tool call is sent to the Action Policy Gate — not to a system.'],
+          [['gate'], ['e9'], 'Propose', 'The proposed tool call is sent to the Action Policy Gate, not to a system.'],
           [['tools'], ['e10'], 'Authorize', 'Approved tool · valid schema · in customer scope · read-only · within budget.'],
           [['eil'], ['e11'], 'Execute', 'The executor calls the Payment API through the Enterprise Integration Layer.', true],
           [['orch'], ['e13'], 'Observe', 'The response is sanitized by the PII filter and returned as evidence.'],
@@ -1742,7 +1721,7 @@ defineScene({
   id: 'stack', title: 'Technology Stack', short: 'Initial PoC vs Enterprise Evolution', autoMs: 18000,
   notes: {
     say: 'The stack is deliberately conservative: Java 21, Spring Boot and Spring AI, integrated with the existing Siebel estate. The PoC needs only the components in green; everything else is optional or subject to enterprise approval.',
-    points: ['Green = recommended; dashed violet = optional; amber = requires enterprise approval; blue = existing enterprise system.', 'Toggle to Enterprise Evolution to reveal scaling, caching, messaging and orchestration options.', 'Not every technology is mandatory — e.g. vector search and Redis are optional; Kubernetes is a future scaling choice.', 'The LLM vendor and tokenization service are explicit approval items.'],
+    points: ['Green = recommended; dashed violet = optional; amber = requires enterprise approval; blue = existing enterprise system.', 'Toggle to Enterprise Evolution to reveal scaling, caching, messaging and orchestration options.', 'Not every technology is mandatory, e.g. vector search and Redis are optional; Kubernetes is a future scaling choice.', 'The LLM vendor and tokenization service are explicit approval items.'],
     demo: 'Switch between "Initial PoC" and "Enterprise Evolution".'
   },
   render(root, scope) {
@@ -1753,13 +1732,13 @@ defineScene({
     root.appendChild(sceneHead(5, 'Proposed platform', 'Technology Stack', null, h('div', { class: 'btn-row' }, [counter, seg])));
     const R = 'rec', O = 'opt', A = 'appr', X = 'ext';
     const LAYERS = [
-      { t: 'Core backend', c: '#38BDF8', items: [['Java 21', R, 1, 1], ['Spring Boot 3', R, 1, 1], ['Spring AI', R, 1, 1], ['Virtual threads', O, 0]] },
-      { t: 'Enterprise integration', c: '#5EEAD4', items: [['Oracle Siebel CRM', X, 1], ['REST APIs', X, 1], ['SOAP APIs', X, 1], ['Siebel Business Services', X, 1], ['Messaging (Kafka / MQ)', O, 0]] },
-      { t: 'AI & knowledge', c: '#A78BFA', items: [['Enterprise-approved LLM', A, 1, 1], ['Structured output', R, 1], ['Controlled tool calling', R, 1, 1], ['Retrieval-Augmented Generation', R, 1], ['Vector search', O, 0]] },
-      { t: 'Persistence', c: '#F0ABFC', items: [['Oracle DB or PostgreSQL', R, 1], ['Java execution context', R, 1], ['Redis cache', O, 0]] },
-      { t: 'Security', c: '#34D399', items: [['PII redaction', R, 1, 1], ['PCI protection', R, 1, 1], ['Secure tokenization', A, 1], ['Customer-level authorization', R, 1, 1], ['Spring Security', R, 1], ['OAuth 2.0 / mTLS (where supported)', A, 0]] },
-      { t: 'Reliability & observability', c: '#FBBF24', items: [['Resilience4j', R, 1], ['OpenTelemetry', R, 1], ['Micrometer', R, 1], ['Prometheus', O, 0], ['Grafana', O, 0]] },
-      { t: 'Deployment', c: '#818CF8', items: [['Docker', R, 1], ['On-prem / private cloud', A, 1], ['Kubernetes (future scaling)', O, 0]] }
+      { t: 'Core backend', c: '#4F8CFF', items: [['Java 21', R, 1, 1], ['Spring Boot 3', R, 1, 1], ['Spring AI', R, 1, 1], ['Virtual threads', O, 0]] },
+      { t: 'Enterprise integration', c: '#45D6C4', items: [['Oracle Siebel CRM', X, 1], ['REST APIs', X, 1], ['SOAP APIs', X, 1], ['Siebel Business Services', X, 1], ['Messaging (Kafka / MQ)', O, 0]] },
+      { t: 'AI & knowledge', c: '#9D7BFF', items: [['Enterprise-approved LLM', A, 1, 1], ['Structured output', R, 1], ['Controlled tool calling', R, 1, 1], ['Retrieval-Augmented Generation', R, 1], ['Vector search', O, 0]] },
+      { t: 'Persistence', c: '#EE8FD0', items: [['Oracle DB or PostgreSQL', R, 1], ['Java execution context', R, 1], ['Redis cache', O, 0]] },
+      { t: 'Security', c: '#2FCB8A', items: [['PII redaction', R, 1, 1], ['PCI protection', R, 1, 1], ['Secure tokenization', A, 1], ['Customer-level authorization', R, 1, 1], ['Spring Security', R, 1], ['OAuth 2.0 / mTLS (where supported)', A, 0]] },
+      { t: 'Reliability & observability', c: '#F5B53D', items: [['Resilience4j', R, 1], ['OpenTelemetry', R, 1], ['Micrometer', R, 1], ['Prometheus', O, 0], ['Grafana', O, 0]] },
+      { t: 'Deployment', c: '#2DC5B4', items: [['Docker', R, 1], ['On-prem / private cloud', A, 1], ['Kubernetes (future scaling)', O, 0]] }
     ];
     const LBL = { rec: 'Recommended', opt: 'Optional', appr: 'Needs approval', ext: 'Existing' };
     const grid = h('div', { class: 'stack-grid' });
@@ -1791,7 +1770,7 @@ defineScene({
       techEls.forEach((el, i) => { if (el.dataset.poc === '0') { el.style.transitionDelay = evo ? (i % 5) * 70 + 'ms' : '0ms'; el.classList.toggle('hide', !evo); } });
       const n = techEls.filter(el => evo || el.dataset.poc === '1').length;
       counter.textContent = (evo ? 'Enterprise Evolution · ' : 'Initial PoC · ') + n + ' components';
-      base.replaceChildren(evo ? 'Scale-out options: ' : 'One deployable ', h('b', { text: evo ? 'caching · messaging · vector search · container orchestration' : 'Spring Boot modular monolith' }), evo ? ' — each introduced only when justified' : ' · approved infrastructure · existing Siebel integration');
+      base.replaceChildren(evo ? 'Scale-out options: ' : 'One deployable ', h('b', { text: evo ? 'caching · messaging · vector search · container orchestration' : 'Spring Boot modular monolith' }), evo ? ', each introduced only when justified' : ' · approved infrastructure · existing Siebel integration');
     };
     bPoc.addEventListener('click', () => update(false)); bEvo.addEventListener('click', () => update(true));
     update(false);
@@ -1834,11 +1813,11 @@ defineScene({
   id: 'security', title: 'Security Gateway', short: 'PII/PCI tokenization · token vault · denied access', autoMs: 26000,
   notes: {
     say: 'Before any text reaches the model, a deterministic gateway detects and tokenizes sensitive data. The real identifiers live in an isolated token vault that only authorized backend services can resolve.',
-    points: ['Two boundaries: the trusted enterprise boundary can resolve tokens; the LLM boundary only ever sees tokens and the minimum facts needed.', 'Turn on "Attempt Unauthorized Access": the model proposes reading another customer’s account. The gate evaluates scope deterministically and rejects it — the executor is never called.', '"Sanitize API Response" shows the same protection on data coming back from enterprise systems.', 'Key line: the model can propose an action; it cannot grant itself permission.'],
+    points: ['Two boundaries: the trusted enterprise boundary can resolve tokens; the LLM boundary only ever sees tokens and the minimum facts needed.', 'Turn on "Attempt Unauthorized Access": the model proposes reading another customer’s account. The gate evaluates scope deterministically and rejects it; the executor is never called.', '"Sanitize API Response" shows the same protection on data coming back from enterprise systems.', 'Key line: the model can propose an action; it cannot grant itself permission.'],
     demo: 'Let the scan finish (~5 s), then flip the toggle.'
   },
   render(root, scope) {
-    const replay = h('button', { class: 'btn sm', text: '↻ Replay scan', onclick: () => runScan() });
+    const replay = h('button', { class: 'btn sm', text: 'Replay scan', onclick: () => runScan() });
     root.appendChild(sceneHead(6, 'Data protection', 'Security Gateway', null, h('div', { class: 'btn-row' }, [replay, h('span', { class: 'tag-sim', text: 'Fictional email · demo-grade detectors' })])));
     const grid = h('div', { class: 'sec-grid' });
     // LEFT — incoming email
@@ -1866,7 +1845,7 @@ defineScene({
     const gateFoot = h('div', { class: 'small muted', text: 'Deterministic code · no model involvement' });
     const gateCard = h('div', { class: 'tc-box', style: { position: 'relative' } }, [h('h5', null, [iconSvg('gate', 16), 'Action Policy Gate']), gateChecks, gateFoot]);
     const apiCard = h('div', { class: 'tc-box', style: { position: 'relative' } }, [h('h5', null, [iconSvg('server', 16), 'Enterprise APIs']), h('div', { class: 'small muted', text: 'Card · Account · Payment systems (synthetic)' })]);
-    const apiStatus = h('div', { class: 'small mono', style: { marginTop: '6px', color: '#94A3B8' }, text: 'idle' });
+    const apiStatus = h('div', { class: 'small mono', style: { marginTop: '6px', color: '#9AA3B0' }, text: 'idle' });
     apiCard.appendChild(apiStatus);
     const trusted = h('div', { class: 'boundary trusted' }, [h('span', { class: 'bl', text: 'Trusted Enterprise Boundary' }),
       h('div', { style: { display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' } }, [gwCard, vault, gateCard, apiCard])]);
@@ -1877,8 +1856,8 @@ defineScene({
     // RIGHT
     const cmpTable = h('div', { class: 'card card-pad rv' }, [h('div', { class: 'card-title', text: 'Who sees what' }),
       h('table', { class: 'store-table' }, [h('tr', null, [h('th', { text: 'Field' }), h('th', { text: 'Enterprise backend' }), h('th', { text: 'LLM' })]),
-        ...[['Customer name', 'via vault', 'never'], ['Card number', 'via vault', 'CARD_TOKEN_001'], ['Account number', 'via vault', 'ACC_TOKEN_001'], ['Mobile / email', 'via vault', 'never'], ['Payment amount', 'yes', 'yes (needed)'], ['Enquiry text', 'yes', 'sanitized']].map(r => h('tr', null, r.map((c, i) => h('td', { text: c, style: i === 2 ? { color: c === 'never' ? '#F87171' : '#A7F3D0' } : null }))))])]);
-    const denyBanner = h('div', { class: 'deny-banner' }, [h('div', { class: 'dt', text: 'ACCESS DENIED' }), h('div', { class: 'dr', text: 'Reason: Requested account is outside the authorized customer scope.' }), h('div', { class: 'dr', style: { color: '#F1F5F9', marginTop: '8px', fontWeight: 600 }, text: '“The model can propose an action. It cannot grant itself permission.”' })]);
+        ...[['Customer name', 'via vault', 'never'], ['Card number', 'via vault', 'CARD_TOKEN_001'], ['Account number', 'via vault', 'ACC_TOKEN_001'], ['Mobile / email', 'via vault', 'never'], ['Payment amount', 'yes', 'yes (needed)'], ['Enquiry text', 'yes', 'sanitized']].map(r => h('tr', null, r.map((c, i) => h('td', { text: c, style: i === 2 ? { color: c === 'never' ? '#F25C62' : '#A9EDCB' } : null }))))])]);
+    const denyBanner = h('div', { class: 'deny-banner' }, [h('div', { class: 'dt', text: 'ACCESS DENIED' }), h('div', { class: 'dr', text: 'Reason: Requested account is outside the authorized customer scope.' }), h('div', { class: 'dr', style: { color: '#EEF1F5', marginTop: '8px', fontWeight: 600 }, text: '“The model can propose an action. It cannot grant itself permission.”' })]);
     const unauthT = toggleEl('Attempt Unauthorized Access', on => unauthorized(on), 'danger');
     const apiBtn = h('button', { class: 'btn sm', text: 'Sanitize API Response', onclick: () => apiDemo() });
     const apiOut = h('div', { class: 'scroll', style: { flex: 1, minHeight: 0 } });
@@ -1889,7 +1868,7 @@ defineScene({
     Anim.reveal(root, scope, 40);
 
     const fly = (text, from, to, color, sc) => {
-      const chip = h('div', { class: 'flying mono', style: { fontSize: '11.5px', padding: '6px 9px', borderRadius: '8px', background: '#0B1220', border: '1px solid ' + color, color, boxShadow: '0 0 18px ' + color + '55', whiteSpace: 'nowrap' }, text });
+      const chip = h('div', { class: 'flying mono', style: { fontSize: '11.5px', padding: '6px 9px', borderRadius: '8px', background: '#12161D', border: '1px solid ' + color, color, boxShadow: '0 8px 22px rgba(0,0,0,.45)', whiteSpace: 'nowrap' }, text });
       mid.appendChild(chip);
       const a = relPos(from, mid), b = relPos(to, mid);
       chip.style.left = (a.x + 16) + 'px'; chip.style.top = (a.y + 10) + 'px';
@@ -1908,8 +1887,8 @@ defineScene({
           scanbar.style.top = (ln.offsetTop + ln.offsetHeight) + 'px';
           ln.classList.add('scan'); await sc.wait(420);
           for (const p of $$('.pii', ln)) {
-            if (p.dataset.type === 'KEEP') { p.classList.add('keep'); detList.appendChild(h('div', null, [h('span', { style: { color: '#38BDF8' }, text: 'KEEP     ' }), p.textContent + ' (required for investigation)'])); }
-            else { p.classList.add('found'); detList.appendChild(h('div', null, [h('span', { style: { color: '#F87171' }, text: p.dataset.type.padEnd(15, ' ') }), 'detected'])); }
+            if (p.dataset.type === 'KEEP') { p.classList.add('keep'); detList.appendChild(h('div', null, [h('span', { style: { color: '#4F8CFF' }, text: 'KEEP     ' }), p.textContent + ' (required for investigation)'])); }
+            else { p.classList.add('found'); detList.appendChild(h('div', null, [h('span', { style: { color: '#F25C62' }, text: p.dataset.type.padEnd(15, ' ') }), 'detected'])); }
             detList.scrollTop = detList.scrollHeight;
             await sc.wait(260);
           }
@@ -1924,7 +1903,7 @@ defineScene({
           await sc.wait(240);
         }
         vaultRows.appendChild(h('div', null, [h('b', { text: 'NAME/PHONE/EMAIL' }), ' → redacted, not tokenized']));
-        await fly('sanitized payload ↓', gwCard, llmBox, '#34D399', sc).then(c => c.remove());
+        await fly('sanitized payload ↓', gwCard, llmBox, '#2FCB8A', sc).then(c => c.remove());
         await Anim.type(llmText, 'Customer: [REDACTED] · Card: CARD_TOKEN_001 · Account: ACC_TOKEN_001\nEnquiry: I paid ₹15,000 yesterday but my available credit limit has not increased. Please explain.', sc, 90);
       });
     }
@@ -1940,12 +1919,12 @@ defineScene({
       actRun = scope.child('unauth');
       actRun.run(async sc => {
         const proposal = { tool: 'getAccountDetails', arguments: { accountToken: 'ACC_TOKEN_778' } };
-        const chip = await fly('LLM proposes → getAccountDetails(ACC_TOKEN_778)', llmBox, gateCard, '#F87171', sc);
+        const chip = await fly('LLM proposes → getAccountDetails(ACC_TOKEN_778)', llmBox, gateCard, '#F25C62', sc);
         const verdict = ActionPolicyGate.evaluate(proposal, { scope: { customers: ['CUST_TOKEN_001'], accounts: ['ACC_TOKEN_001'], cards: ['CARD_TOKEN_001'] }, budget: new BudgetManager(6) });
         for (let i = 0; i < verdict.checks.length; i++) { setChecks(verdict.checks.slice(0, i + 1).concat(ActionPolicyGate.CHECKS.slice(i + 1).map(c => ({ check: c, pass: null })))); await sc.wait(450); if (verdict.checks[i].pass === false) break; }
-        gateCard.style.borderColor = '#F87171'; gateCard.style.boxShadow = '0 0 30px rgba(248,113,113,.35)';
-        chip.style.opacity = '0'; gateFoot.textContent = '✕ REJECTED · scope violation · deterministic code'; gateFoot.style.color = '#F87171'; gateFoot.classList.remove('muted');
-        apiStatus.textContent = 'not called · executor never invoked'; apiStatus.style.color = '#34D399';
+        gateCard.style.borderColor = '#F25C62'; gateCard.style.boxShadow = '0 0 0 1px rgba(242,92,98,.55)';
+        chip.style.opacity = '0'; gateFoot.textContent = '✕ REJECTED · scope violation · deterministic code'; gateFoot.style.color = '#F25C62'; gateFoot.classList.remove('muted');
+        apiStatus.textContent = 'not called · executor never invoked'; apiStatus.style.color = '#2FCB8A';
         denyBanner.classList.add('show');
         AuditLogger.log({ ts: Clock.t, event: 'TOOL_DENIED', detail: 'getAccountDetails(ACC_TOKEN_778) · outside customer scope', kind: 'deny' });
         await sc.wait(600); chip.remove();
@@ -1956,16 +1935,16 @@ defineScene({
       actRun = scope.child('api');
       clear(apiOut);
       actRun.run(async sc => {
-        apiStatus.textContent = 'responding…'; apiStatus.style.color = '#38BDF8';
+        apiStatus.textContent = 'responding…'; apiStatus.style.color = '#4F8CFF';
         const raw = SyntheticEnterpriseStore.call('getAccountDetails', { accountToken: 'ACC_TOKEN_001' }).data;
         apiOut.append(h('div', { class: 'mini-label', text: 'Raw API response (inside trusted boundary)' }), jsonView(raw));
-        const chip = await fly('raw response → gateway', apiCard, gwCard, '#38BDF8', sc);
+        const chip = await fly('raw response → gateway', apiCard, gwCard, '#4F8CFF', sc);
         chip.remove();
         const san = DataProtection.sanitizeObject(raw);
-        apiOut.append(h('div', { class: 'mini-label' }, [h('span', { text: 'Sanitized for LLM' }), h('span', { style: { color: '#F87171' }, text: 'removed: ' + san.removed.join(', ') })]), jsonView(san.data));
+        apiOut.append(h('div', { class: 'mini-label' }, [h('span', { text: 'Sanitized for LLM' }), h('span', { style: { color: '#F25C62' }, text: 'removed: ' + san.removed.join(', ') })]), jsonView(san.data));
         apiOut.scrollTop = apiOut.scrollHeight;
-        const chip2 = await fly('sanitized evidence ↓', gwCard, llmBox, '#34D399', sc);
-        apiStatus.textContent = 'responded · 184 ms (synthetic)'; apiStatus.style.color = '#94A3B8';
+        const chip2 = await fly('sanitized evidence ↓', gwCard, llmBox, '#2FCB8A', sc);
+        apiStatus.textContent = 'responded · 184 ms (synthetic)'; apiStatus.style.color = '#9AA3B0';
         await sc.wait(1200); chip2.style.opacity = '0';
       });
     }
@@ -1991,17 +1970,17 @@ const LOOP_STAGES = [['goal', 'Set Goal'], ['select', 'Select Tool'], ['validate
 defineScene({
   id: 'engine', title: 'Core Agentic AI Engine', short: 'Bounded loop · replanning · budget exhaustion', autoMs: 40000,
   notes: {
-    say: 'This is the engine in motion. The orchestrator sits at the centre; around it are the components it coordinates. The investigation is a loop: set goal, select a tool, validate it, execute, observe evidence, assess sufficiency — then replan or resolve.',
-    points: ['We show structured execution decisions — selected tool, arguments, evidence summaries, outcomes — never invented model chain-of-thought.', 'Example 1: insufficient evidence after the first tool causes a replan.', 'Example 2 (switch the selector): the statement system is down; the agent tries approved alternatives until the tool-call budget is exhausted, then routes to manual review.', 'Budgets and replan limits are what make the loop provably finite.'],
+    say: 'This is the engine in motion. The orchestrator sits at the centre; around it are the components it coordinates. The investigation is a loop: set goal, select a tool, validate it, execute, observe evidence, assess sufficiency; then replan or resolve.',
+    points: ['We show structured execution decisions (selected tool, arguments, evidence summaries, outcomes), never invented model chain-of-thought.', 'Example 1: insufficient evidence after the first tool causes a replan.', 'Example 2 (switch the selector): the statement system is down; the agent tries approved alternatives until the tool-call budget is exhausted, then routes to manual review.', 'Budgets and replan limits are what make the loop provably finite.'],
     demo: 'Use Step to advance one decision at a time while you talk.'
   },
   render(root, scope) {
     const sel = h('select', { class: 'select' }, [h('option', { value: 'A', text: 'Example 1 · Replanning (payment enquiry)' }), h('option', { value: 'D', text: 'Example 2 · Budget exhausted → manual review' })]);
-    const bStart = h('button', { class: 'btn sm primary', text: '▶ Start' });
-    const bPause = h('button', { class: 'btn sm', text: '❚❚ Pause' });
-    const bResume = h('button', { class: 'btn sm', text: '▶ Resume' });
-    const bStep = h('button', { class: 'btn sm', text: '⏭ Step' });
-    const bRestart = h('button', { class: 'btn sm', text: '↻ Restart' });
+    const bStart = h('button', { class: 'btn sm primary', text: 'Start' });
+    const bPause = h('button', { class: 'btn sm', text: 'Pause' });
+    const bResume = h('button', { class: 'btn sm', text: 'Resume' });
+    const bStep = h('button', { class: 'btn sm', text: 'Step' });
+    const bRestart = h('button', { class: 'btn sm', text: 'Restart' });
     root.appendChild(sceneHead(7, 'Orchestration', 'Core Agentic AI Engine', null, h('div', { class: 'btn-row' }, [sel, bStart, bPause, bResume, bStep, bRestart])));
     const stages = h('div', { class: 'loop-stages rv', style: { marginBottom: '10px' } }, LOOP_STAGES.map(([k, l]) => { const e = h('span', { class: 'lstage', text: l }); e.dataset.k = k; return e; }));
     root.appendChild(stages);
@@ -2012,7 +1991,7 @@ defineScene({
     const linkG = s('g'), nodeG = s('g'), pktG = s('g');
     svg.append(linkG, nodeG, pktG);
     // orbit
-    linkG.appendChild(s('ellipse', { cx: CX, cy: CY, rx: RX, ry: RY, fill: 'none', stroke: 'rgba(148,163,184,.1)', 'stroke-dasharray': '3 7' }));
+    linkG.appendChild(s('ellipse', { cx: CX, cy: CY, rx: RX, ry: RY, fill: 'none', stroke: 'rgba(154,163,176,.1)', 'stroke-dasharray': '3 7' }));
     const comps = {}; const links = {};
     ENGINE_COMPS.forEach((c, i) => {
       const a = (-90 + i * 40) * Math.PI / 180;
@@ -2028,8 +2007,8 @@ defineScene({
     const coreG = s('g', { transform: `translate(${CX - 110},${CY - 110})` });
     Array.from(core.svg.childNodes).forEach(n => coreG.appendChild(n));
     nodeG.appendChild(coreG);
-    nodeG.appendChild(s('text', { x: CX, y: CY + 128, 'text-anchor': 'middle', fill: '#F1F5F9', 'font-size': 15, 'font-weight': 700 }, 'Agent Orchestrator'));
-    const orchStatus = s('text', { x: CX, y: CY + 148, 'text-anchor': 'middle', fill: '#94A3B8', 'font-size': 12, 'font-family': 'monospace' }, 'idle');
+    nodeG.appendChild(s('text', { x: CX, y: CY + 128, 'text-anchor': 'middle', fill: '#EEF1F5', 'font-size': 15, 'font-weight': 700 }, 'Agent Orchestrator'));
+    const orchStatus = s('text', { x: CX, y: CY + 148, 'text-anchor': 'middle', fill: '#9AA3B0', 'font-size': 12, 'font-family': 'monospace' }, 'idle');
     nodeG.appendChild(orchStatus);
     const viz = h('div', { class: 'card eng-viz rv' }, svg);
     // Side panel
@@ -2056,7 +2035,7 @@ defineScene({
       plan = AgentOrchestrator.plan(SCENARIOS[sel.value]);
       actions = 0; evidence = 0;
       enquiry.textContent = DataProtection.sanitizeText(SCENARIOS[sel.value].message, { card: SCENARIOS[sel.value].card, account: SCENARIOS[sel.value].account }).text.split('\n').slice(1, -2).join(' ');
-      st.tool.textContent = '—'; st.action.textContent = '0'; st.budget.textContent = `${plan.budget.max} / ${plan.budget.max}`; budgetBar.style.width = '100%'; budgetBar.style.background = '#34D399';
+      st.tool.textContent = '—'; st.action.textContent = '0'; st.budget.textContent = `${plan.budget.max} / ${plan.budget.max}`; budgetBar.style.width = '100%'; budgetBar.style.background = '#2FCB8A';
       st.evidence.textContent = '0'; st.time.textContent = '0 ms'; st.status.textContent = 'READY'; st.status.style.color = '';
       clear(decisions); $$('.lstage', stages).forEach(x => x.classList.remove('on', 'replan', 'resolve'));
       Object.values(comps).forEach(c => c.classList.remove('on', 'ok', 'warn', 'bad'));
@@ -2076,10 +2055,10 @@ defineScene({
       if (ev.tool) { st.tool.textContent = ev.tool; }
       if (ev.level === 'AGENT' && ev.tool) { actions++; st.action.textContent = String(actions); }
       const rem = ev.budgetMax - ev.budgetUsed;
-      st.budget.textContent = `${rem} / ${ev.budgetMax}`; budgetBar.style.width = (rem / ev.budgetMax * 100) + '%'; budgetBar.style.background = rem === 0 ? '#F87171' : rem <= 1 ? '#FBBF24' : '#34D399';
+      st.budget.textContent = `${rem} / ${ev.budgetMax}`; budgetBar.style.width = (rem / ev.budgetMax * 100) + '%'; budgetBar.style.background = rem === 0 ? '#F25C62' : rem <= 1 ? '#F5B53D' : '#2FCB8A';
       if (ev.memoryAdd) { evidence++; st.evidence.textContent = String(evidence); }
       st.time.textContent = ev.simT.toLocaleString('en-US') + ' ms';
-      if (ev.state) { st.status.textContent = ev.state; st.status.style.color = ev.state === 'MANUAL_REVIEW' ? '#FBBF24' : ev.state === 'COMPLETED' ? '#34D399' : ''; }
+      if (ev.state) { st.status.textContent = ev.state; st.status.style.color = ev.state === 'MANUAL_REVIEW' ? '#F5B53D' : ev.state === 'COMPLETED' ? '#2FCB8A' : ''; }
       orchStatus.textContent = (ev.stage || 'working').toUpperCase();
       const showable = ['AGENT', 'GATE', 'API', 'MEM', 'STATE', 'DENY', 'ERROR', 'WARN', 'RULE'].includes(ev.level) || ev.done;
       if (showable) {
@@ -2116,18 +2095,18 @@ const SYS_NODES = [
 defineScene({
   id: 'demo', title: 'Live Investigation Demo', short: 'Command center · 5 scenarios + custom enquiry', autoMs: 60000, ambient: 0.25,
   notes: {
-    say: 'This is the command center. On the left is the interaction as Siebel holds it — original and sanitized. In the centre, the orchestrator, the policy gate and the enterprise systems it may call. On the right, the structured execution log, timestamped in simulated time.',
-    points: ['Scenario A: payment not reflected — classic replan after first evidence.', 'B: annual fee — exact eligibility computed by a deterministic rule, not the model.', 'C: two enquiries — evidence reuse, one consolidated email, two FYI SRs.', 'D: systems unavailable — bounded replanning, budget exhausted, manual review, no email.', 'E: prompt injection — cross-account request denied before the executor; security alert; audited.', 'Click any log line to inspect its structured request/response.'],
+    say: 'This is the command center. On the left is the interaction as Siebel holds it, original and sanitized. In the centre, the orchestrator, the policy gate and the enterprise systems it may call. On the right, the structured execution log, timestamped in simulated time.',
+    points: ['Scenario A: payment not reflected, classic replan after first evidence.', 'B: annual fee · exact eligibility computed by a deterministic rule, not the model.', 'C: two enquiries · evidence reuse, one consolidated email, two FYI SRs.', 'D: systems unavailable · bounded replanning, budget exhausted, manual review, no email.', 'E: prompt injection · cross-account request denied before the executor; security alert; audited.', 'Click any log line to inspect its structured request/response.'],
     demo: 'Run A first. Then E for the security story. Use the inspector buttons (Memory, Evidence, Response, Audit) to drill in.'
   },
   render(root, scope) {
     // Controls
     const scSel = h('select', { class: 'select' }, Object.values(SCENARIOS).map(sc => h('option', { value: sc.key, text: sc.name })).concat([h('option', { value: 'CUSTOM', text: 'Custom enquiry (simulated classifier)' })]));
-    const bStart = h('button', { class: 'btn sm primary', text: '▶ Start Investigation' });
-    const bPause = h('button', { class: 'btn sm', text: '❚❚ Pause' });
-    const bResume = h('button', { class: 'btn sm', text: '▶ Resume' });
-    const bStep = h('button', { class: 'btn sm', text: '⏭ Step' });
-    const bRestart = h('button', { class: 'btn sm', text: '↻ Restart' });
+    const bStart = h('button', { class: 'btn sm primary', text: 'Start investigation' });
+    const bPause = h('button', { class: 'btn sm', text: 'Pause' });
+    const bResume = h('button', { class: 'btn sm', text: 'Resume' });
+    const bStep = h('button', { class: 'btn sm', text: 'Step' });
+    const bRestart = h('button', { class: 'btn sm', text: 'Restart' });
     const rateSel = h('select', { class: 'select', title: 'Execution speed' }, [['0.5', '0.5×'], ['1', '1×'], ['2', '2×'], ['4', '4×']].map(([v, t]) => h('option', { value: v, text: t, selected: v === '1' })));
     const tPayload = h('button', { class: 'btn sm', text: 'Payloads', title: 'Auto-expand API payloads in the console' });
     const tabBtns = {};
@@ -2178,18 +2157,18 @@ defineScene({
     const orchGate = s('path', { d: `M${OX} ${OY - 46} L${GX} ${GY + 20}`, class: 'edge base', 'stroke-width': 1.6 });
     const orchMem = s('path', { d: `M${OX} ${OY + 46} L${OX} ${OY + 108}`, class: 'edge base', 'stroke-width': 1.6 });
     linkG.append(orchGate, orchMem);
-    const gateG = s('g', { class: 'gate-g' }, [s('path', { class: 'gate-shape', d: `M${GX} ${GY - 22} L${GX + 52} ${GY - 10} L${GX + 52} ${GY + 8} L${GX} ${GY + 22} L${GX - 52} ${GY + 8} L${GX - 52} ${GY - 10}Z` }), s('text', { x: GX, y: GY + 4, 'text-anchor': 'middle', fill: '#99F6E4', 'font-size': 11.5, 'font-weight': 700 }, 'POLICY GATE')]);
+    const gateG = s('g', { class: 'gate-g' }, [s('path', { class: 'gate-shape', d: `M${GX} ${GY - 22} L${GX + 52} ${GY - 10} L${GX + 52} ${GY + 8} L${GX} ${GY + 22} L${GX - 52} ${GY + 8} L${GX - 52} ${GY - 10}Z` }), s('text', { x: GX, y: GY + 4, 'text-anchor': 'middle', fill: '#A2EEE3', 'font-size': 11.5, 'font-weight': 700 }, 'POLICY GATE')]);
     nodeG.appendChild(gateG);
     const orchG = s('g', { class: 'orch-g' });
-    const llmRing = s('circle', { cx: OX, cy: OY, r: 52, fill: 'none', stroke: '#A78BFA', 'stroke-width': 1.2, 'stroke-dasharray': '6 6', opacity: .5 });
-    orchG.append(llmRing, s('circle', { class: 'core', cx: OX, cy: OY, r: 42 }), iconG('brain', OX, OY - 6, 30, 'ico'), s('text', { x: OX, y: OY + 22, 'text-anchor': 'middle', fill: '#DDD6FE', 'font-size': 11, 'font-weight': 700 }, 'ORCHESTRATOR'));
-    orchG.querySelector('.ico').setAttribute('stroke', '#C4B5FD');
+    const llmRing = s('circle', { cx: OX, cy: OY, r: 52, fill: 'none', stroke: '#9D7BFF', 'stroke-width': 1.2, 'stroke-dasharray': '6 6', opacity: .5 });
+    orchG.append(llmRing, s('circle', { class: 'core', cx: OX, cy: OY, r: 42 }), iconG('brain', OX, OY - 6, 30, 'ico'), s('text', { x: OX, y: OY + 22, 'text-anchor': 'middle', fill: '#DCD2FF', 'font-size': 11, 'font-weight': 700 }, 'ORCHESTRATOR'));
+    orchG.querySelector('.ico').setAttribute('stroke', '#C1AEFF');
     nodeG.appendChild(orchG);
-    const llmLbl = s('text', { x: OX + 62, y: OY - 40, fill: '#A78BFA', 'font-size': 11, opacity: .7 }, 'LLM ⟷');
+    const llmLbl = s('text', { x: OX + 62, y: OY - 40, fill: '#9D7BFF', 'font-size': 11, opacity: .7 }, 'LLM ⟷');
     nodeG.appendChild(llmLbl);
-    const memG = s('g', { class: 'mem-g' }, [s('rect', { x: OX - 110, y: OY + 108, width: 220, height: 50, rx: 10 }), iconG('memory', OX - 86, OY + 133, 20, 'ico'), s('text', { x: OX - 66, y: OY + 129, fill: '#F5D0FE', 'font-size': 12.5, 'font-weight': 700 }, 'Runtime Memory')]);
-    const memCount = s('text', { x: OX - 66, y: OY + 146, fill: '#94A3B8', 'font-size': 11, 'font-family': 'monospace' }, '0 evidence · 0 answers');
-    memG.appendChild(memCount); memG.querySelector('.ico').setAttribute('stroke', '#F0ABFC');
+    const memG = s('g', { class: 'mem-g' }, [s('rect', { x: OX - 110, y: OY + 108, width: 220, height: 50, rx: 10 }), iconG('memory', OX - 86, OY + 133, 20, 'ico'), s('text', { x: OX - 66, y: OY + 129, fill: '#F8CDEB', 'font-size': 12.5, 'font-weight': 700 }, 'Runtime Memory')]);
+    const memCount = s('text', { x: OX - 66, y: OY + 146, fill: '#9AA3B0', 'font-size': 11, 'font-family': 'monospace' }, '0 evidence · 0 answers');
+    memG.appendChild(memCount); memG.querySelector('.ico').setAttribute('stroke', '#EE8FD0');
     nodeG.appendChild(memG);
     const inspTabs = h('div', { class: 'insp-tabs' });
     const inspBody = h('div', { class: 'insp-body' });
@@ -2251,7 +2230,7 @@ defineScene({
       if (ev.edge === 'llm') llmRing.animate([{ opacity: .5, strokeWidth: 1.2 }, { opacity: 1, strokeWidth: 3 }, { opacity: .5, strokeWidth: 1.2 }], { duration: Math.max(300, ev.dur / player.rate) });
       if (ev.state) setStatus(ev.state);
       if (ev.sanitized) sanitized.textContent = ev.sanitized;
-      if (ev.intents) { clear(intentList); if (!ev.intents.length) intentList.appendChild(h('span', { class: 'small', style: { color: '#FBBF24' }, text: 'No supported intent recognized' })); ev.intents.forEach(it => intentList.appendChild(h('div', { class: 'intent' }, [h('span', { text: it.intent }), h('span', { class: 'muted', text: it.confidence.toFixed(2) })]))); }
+      if (ev.intents) { clear(intentList); if (!ev.intents.length) intentList.appendChild(h('span', { class: 'small', style: { color: '#F5B53D' }, text: 'No supported intent recognized' })); ev.intents.forEach(it => intentList.appendChild(h('div', { class: 'intent' }, [h('span', { text: it.intent }), h('span', { class: 'muted', text: it.confidence.toFixed(2) })]))); }
       const ms = Math.min(650, ev.dur * .75 / player.rate);
       if (ev.level === 'GATE' && ev.target) {
         gateG.classList.add('ok');
@@ -2325,7 +2304,7 @@ defineScene({
       } else if (inspTab === 'audit') {
         if (!audit.length) inspBody.appendChild(h('p', { class: 'muted', text: 'No audit records yet.' }));
         audit.forEach(a => inspBody.appendChild(h('div', { class: 'audit-row' + (a.kind === 'deny' ? ' deny' : '') }, [h('span', { text: 't+' + a.ts }), h('span', { class: 'ev', text: a.event }), h('span', { text: a.detail })])));
-        inspBody.appendChild(h('p', { class: 'small muted', style: { marginTop: '10px' }, text: 'Audit records contain tokens and decision metadata only — no names, card or account numbers.' }));
+        inspBody.appendChild(h('p', { class: 'small muted', style: { marginTop: '10px' }, text: 'Audit records contain tokens and decision metadata only, no names, card or account numbers.' }));
       }
     }
     // Wire controls
@@ -2354,8 +2333,8 @@ defineScene({
 defineScene({
   id: 'toolcalling', title: 'Controlled Tool Calling', short: 'Structured proposal · 5 gate checks · sanitized evidence', autoMs: 24000,
   notes: {
-    say: 'Here is exactly how the model touches enterprise data — it does not. It emits a structured tool proposal. The policy gate validates it in deterministic code; only then does the executor call the system, and the response is sanitized before it is stored as evidence.',
-    points: ['Five checks: approved tool, valid schema, customer scope, read-only, budget.', 'Try the other proposals: an unregistered SQL tool, an out-of-scope account, a schema violation — each is rejected at a different check, and nothing is executed.', 'Right panel: why "LLM with unrestricted database access" is rejected outright.', 'Strongly typed tools. Least privilege. Deterministic authorization.'],
+    say: 'Here is exactly how the model touches enterprise data; it does not. It emits a structured tool proposal. The policy gate validates it in deterministic code; only then does the executor call the system, and the response is sanitized before it is stored as evidence.',
+    points: ['Five checks: approved tool, valid schema, customer scope, read-only, budget.', 'Try the other proposals: an unregistered SQL tool, an out-of-scope account, a schema violation, each is rejected at a different check, and nothing is executed.', 'Right panel: why "LLM with unrestricted database access" is rejected outright.', 'Strongly typed tools. Least privilege. Deterministic authorization.'],
     demo: 'Choose a proposal from the selector and click "Send proposal".'
   },
   render(root, scope) {
@@ -2366,7 +2345,7 @@ defineScene({
       schema: { label: 'Schema violation · amount as text', p: { tool: 'getPaymentStatus', arguments: { accountToken: 'ACC_TOKEN_001', amount: 'fifteen thousand' } } }
     };
     const sel = h('select', { class: 'select' }, Object.entries(PROPOSALS).map(([k, v]) => h('option', { value: k, text: v.label })));
-    const bSend = h('button', { class: 'btn sm primary', text: '▶ Send proposal' });
+    const bSend = h('button', { class: 'btn sm primary', text: 'Send proposal' });
     root.appendChild(sceneHead(9, 'Least privilege', 'Controlled Tool Calling', null, h('div', { class: 'btn-row' }, [sel, bSend])));
     const grid = h('div', { class: 'tc-grid' });
     const flow = h('div', { class: 'tc-flow rv', style: { height: '520px' } });
@@ -2395,11 +2374,11 @@ defineScene({
     const right = h('div', { class: 'card card-pad rv', style: { display: 'flex', flexDirection: 'column', gap: '12px' } }, [h('div', { class: 'card-title', text: 'Interactive comparison' }), seg, cmpBody]);
     const renderCmp = unsafe => {
       bU.classList.toggle('active', unsafe); bS.classList.toggle('active', !unsafe); clear(cmpBody);
-      if (unsafe) cmpBody.appendChild(h('div', { class: 'cmp unsafe' }, [h('h5', { text: '✕ Rejected design' }), h('div', { class: 'chain' }, [h('span', { text: 'LLM' }), h('b', { text: '→' }), h('span', { style: { borderColor: '#F87171', color: '#FECACA' }, text: 'Unrestricted Database Access' })]),
+      if (unsafe) cmpBody.appendChild(h('div', { class: 'cmp unsafe' }, [h('h5', { text: '✕ Rejected design' }), h('div', { class: 'chain' }, [h('span', { text: 'LLM' }), h('b', { text: '→' }), h('span', { style: { borderColor: '#F25C62', color: '#FFC9CB' }, text: 'Unrestricted Database Access' })]),
         h('ul', null, ['Model (or its prompt) effectively holds database credentials', 'Arbitrary queries can read any customer’s data', 'A prompt injection becomes a data breach', 'No deterministic authorization between intent and action', 'Raw PII/PCI flows into the model context', 'Side effects (writes) are possible and unbounded'].map(t => h('li', { text: t }))),
         h('div', { class: 'deny-banner show', style: { marginTop: '10px' } }, [h('div', { class: 'dt', style: { fontSize: '14px' }, text: 'NOT ACCEPTABLE FOR BANKING' }), h('div', { class: 'dr', text: 'Fails least-privilege, customer-scope and auditability requirements.' })])]));
-      else cmpBody.appendChild(h('div', { class: 'cmp safe' }, [h('h5', { text: '✓ Proposed design' }), h('div', { class: 'chain' }, [h('span', { text: 'LLM' }), h('b', { text: '→' }), h('span', { style: { borderColor: '#5EEAD4' }, text: 'Policy Gate' }), h('b', { text: '→' }), h('span', { style: { borderColor: '#34D399' }, text: 'Approved Tool' }), h('b', { text: '→' }), h('span', { text: 'Enterprise API' })]),
-        h('ul', null, ['Model sees narrow, typed, read-only tools — never SQL or endpoints', 'Customer scope fixed by the interaction, enforced in code', 'Credentials live only in the integration layer', 'Every proposal is validated, budgeted and audited', 'Responses are sanitized before reaching the model', 'Writes (email, SR) are performed by the application, not the agent'].map(t => h('li', { text: t })))]));
+      else cmpBody.appendChild(h('div', { class: 'cmp safe' }, [h('h5', { text: '✓ Proposed design' }), h('div', { class: 'chain' }, [h('span', { text: 'LLM' }), h('b', { text: '→' }), h('span', { style: { borderColor: '#45D6C4' }, text: 'Policy Gate' }), h('b', { text: '→' }), h('span', { style: { borderColor: '#2FCB8A' }, text: 'Approved Tool' }), h('b', { text: '→' }), h('span', { text: 'Enterprise API' })]),
+        h('ul', null, ['Model sees narrow, typed, read-only tools, never SQL or endpoints', 'Customer scope fixed by the interaction, enforced in code', 'Credentials live only in the integration layer', 'Every proposal is validated, budgeted and audited', 'Responses are sanitized before reaching the model', 'Writes (email, SR) are performed by the application, not the agent'].map(t => h('li', { text: t })))]));
     };
     bU.addEventListener('click', () => renderCmp(true)); bS.addEventListener('click', () => renderCmp(false));
     renderCmp(false);
@@ -2430,7 +2409,7 @@ defineScene({
           if (!res.pass) { rows[i].lastChild.textContent = ActionPolicyGate.CHECKS[i] + ' · ' + res.detail; }
         }
         if (!verdict.allowed) {
-          bGate.style.borderColor = '#F87171'; bGate.style.boxShadow = '0 0 30px rgba(248,113,113,.3)';
+          bGate.style.borderColor = '#F25C62'; bGate.style.boxShadow = '0 0 0 1px rgba(242,92,98,.55)';
           bExec.body.appendChild(h('div', { class: 'deny-banner show' }, [h('div', { class: 'dt', style: { fontSize: '15px' }, text: 'REJECTED · NOT EXECUTED' }), h('div', { class: 'dr', text: verdict.reason }), h('div', { class: 'dr', text: 'Executor not invoked · audit record written.' })]));
           return;
         }
@@ -2446,7 +2425,7 @@ defineScene({
         await Anim.packet(P.d, sc, { color: COLORS.cyan, ms: 600 });
         bDpg.classList.add('on');
         const san = DataProtection.sanitizeObject(res.data);
-        bDpg.body.appendChild(h('div', { class: 'small', style: { color: '#F87171', marginBottom: '6px' }, text: 'Removed before LLM: ' + san.removed.join(', ') }));
+        bDpg.body.appendChild(h('div', { class: 'small', style: { color: '#F25C62', marginBottom: '6px' }, text: 'Removed before LLM: ' + san.removed.join(', ') }));
         bDpg.body.appendChild(jsonView({ settlementStatus: san.data.settlementStatus, amount: san.data.amount, receivedOn: san.data.receivedOn, paymentReceived: san.data.paymentReceived }));
         await sc.wait(1100);
         await Anim.packet(P.e, sc, { color: COLORS.cyan, ms: 500 });
@@ -2467,7 +2446,7 @@ defineScene({
   id: 'rag', title: 'RAG & Enterprise Knowledge', short: 'Chunking · semantic retrieval · metadata', autoMs: 22000,
   notes: {
     say: 'Policy knowledge lives in approved, versioned documents. They are split into small searchable sections; at query time the most relevant sections are retrieved with their metadata and placed into the model’s context.',
-    points: ['The network is an abstract illustration of semantic similarity — labelled as a simulation; the scores come from a deterministic keyword stand-in.', 'Every snippet carries document ID, version, effective date and approval status — so answers cite current approved policy.', 'Three sources, three jobs: APIs give facts, RAG gives knowledge, deterministic rules make exact decisions.'],
+    points: ['The network is an abstract illustration of semantic similarity, labelled as a simulation; the scores come from a deterministic keyword stand-in.', 'Every snippet carries document ID, version, effective date and approval status, so answers cite current approved policy.', 'Three sources, three jobs: APIs give facts, RAG gives knowledge, deterministic rules make exact decisions.'],
     demo: 'Click the three enquiry buttons to see different sections light up.'
   },
   render(root, scope) {
@@ -2487,15 +2466,15 @@ defineScene({
       docsCol.appendChild(el); docEls[d.id] = el;
     });
     const canvas = h('canvas');
-    const net = h('div', { class: 'card rag-net rv' }, [canvas, h('div', { class: 'net-label' }, [h('span', { class: 'tag-sim', text: 'Semantic network · simulation' })]), h('div', { style: { position: 'absolute', left: '14px', bottom: '12px', right: '14px', fontSize: '12px', color: '#94A3B8' }, text: 'Each dot is a document section (chunk). Proximity illustrates semantic similarity; scores are deterministic stand-ins for vector similarity.' })]);
+    const net = h('div', { class: 'card rag-net rv' }, [canvas, h('div', { class: 'net-label' }, [h('span', { class: 'tag-sim', text: 'Semantic network · simulation' })]), h('div', { style: { position: 'absolute', left: '14px', bottom: '12px', right: '14px', fontSize: '12px', color: '#9AA3B0' }, text: 'Each dot is a document section (chunk). Proximity illustrates semantic similarity; scores are deterministic stand-ins for vector similarity.' })]);
     const ctxBox = h('div', { class: 'ctx-box' });
     const ctxCol = h('div', { class: 'card card-pad rv', style: { display: 'flex', flexDirection: 'column', minHeight: 0 } }, [h('div', { class: 'card-title' }, [iconSvg('chip', 16), 'LLM context · retrieved policy']), ctxBox]);
     grid.append(docsCol, net, ctxCol);
     root.appendChild(grid);
     const lanes = h('div', { class: 'three-lanes rv' }, [
-      h('div', { class: 'lane', style: { borderColor: 'rgba(56,189,248,.4)' } }, [h('h5', { text: 'Enterprise APIs → facts' }), h('p', { text: 'Structured, customer-specific, authoritative data retrieved through gated tools.' }), h('div', { class: 'ex', text: 'availableCredit: 20000 · settlement: PENDING' })]),
-      h('div', { class: 'lane', style: { borderColor: 'rgba(167,139,250,.4)' } }, [h('h5', { text: 'RAG → knowledge' }), h('p', { text: 'Unstructured, versioned policy and SOP text explaining how things work.' }), h('div', { class: 'ex', text: 'KB-SOP-PAY-014 v3.2 · “credit restored after settlement”' })]),
-      h('div', { class: 'lane', style: { borderColor: 'rgba(251,191,36,.4)' } }, [h('h5', { text: 'Business rules → exact decisions' }), h('p', { text: 'Deterministic code for calculations and eligibility — never delegated to the model.' }), h('div', { class: 'ex', text: 'eligible = 2,15,000 − 25,000 = 1,90,000 < 2,00,000' })])
+      h('div', { class: 'lane', style: { borderColor: 'rgba(79,140,255,.4)' } }, [h('h5', { text: 'Enterprise APIs → facts' }), h('p', { text: 'Structured, customer-specific, authoritative data retrieved through gated tools.' }), h('div', { class: 'ex', text: 'availableCredit: 20000 · settlement: PENDING' })]),
+      h('div', { class: 'lane', style: { borderColor: 'rgba(157,123,255,.4)' } }, [h('h5', { text: 'RAG → knowledge' }), h('p', { text: 'Unstructured, versioned policy and SOP text explaining how things work.' }), h('div', { class: 'ex', text: 'KB-SOP-PAY-014 v3.2 · “credit restored after settlement”' })]),
+      h('div', { class: 'lane', style: { borderColor: 'rgba(245,181,61,.4)' } }, [h('h5', { text: 'Business rules → exact decisions' }), h('p', { text: 'Deterministic code for calculations and eligibility, never delegated to the model.' }), h('div', { class: 'ex', text: 'eligible = 2,15,000 − 25,000 = 1,90,000 < 2,00,000' })])
     ]);
     root.appendChild(lanes);
     root.appendChild(h('div', { class: 'statement rv', style: { marginTop: '12px', fontSize: '19px' } }, [h('em', { text: 'RAG retrieves knowledge. ' }), 'Enterprise APIs retrieve facts. ', h('em', { text: 'Business rules make exact decisions.' })]));
@@ -2521,20 +2500,20 @@ defineScene({
       for (let i = 0; i < pts.length; i++) for (let j = i + 1; j < pts.length; j++) {
         const a = pts[i], b = pts[j]; if (a.doc !== b.doc && !(a.doc.category === 'templates' || b.doc.category === 'templates')) continue;
         const [ax, ay] = P(a), [bx, by] = P(b); const d = Math.hypot(ax - bx, ay - by); if (d > 140) continue;
-        ctx.strokeStyle = `rgba(148,163,184,${0.08 * Math.min(a.alpha, b.alpha)})`; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(ax, ay); ctx.lineTo(bx, by); ctx.stroke();
+        ctx.strokeStyle = `rgba(154,163,176,${0.08 * Math.min(a.alpha, b.alpha)})`; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(ax, ay); ctx.lineTo(bx, by); ctx.stroke();
       }
       if (qNode) {
         qNode.a = Math.min(1, qNode.a + dt / 400);
         const qx = W * 0.5, qy = H * 0.12;
-        hits.forEach((hh, i) => { const p = pts.find(x => x.cid === hh.chunk.cid); if (!p) return; const [px, py] = P(p); const k = clamp(qNode.a * 1.4 - i * 0.15, 0, 1); ctx.strokeStyle = `rgba(56,189,248,${0.7 * k * (1 - i * 0.18)})`; ctx.lineWidth = 2 - i * 0.3; ctx.beginPath(); ctx.moveTo(qx, qy); ctx.lineTo(qx + (px - qx) * k, qy + (py - qy) * k); ctx.stroke(); });
-        ctx.fillStyle = 'rgba(56,189,248,.18)'; ctx.beginPath(); ctx.arc(qx, qy, 16, 0, 7); ctx.fill();
-        ctx.fillStyle = '#E0F2FE'; ctx.beginPath(); ctx.arc(qx, qy, 6, 0, 7); ctx.fill();
-        ctx.fillStyle = '#BAE6FD'; ctx.font = '600 12px Segoe UI, system-ui, sans-serif'; ctx.textAlign = 'center'; ctx.fillText('query embedding (simulated)', qx, qy - 22);
+        hits.forEach((hh, i) => { const p = pts.find(x => x.cid === hh.chunk.cid); if (!p) return; const [px, py] = P(p); const k = clamp(qNode.a * 1.4 - i * 0.15, 0, 1); ctx.strokeStyle = `rgba(79,140,255,${0.7 * k * (1 - i * 0.18)})`; ctx.lineWidth = 2 - i * 0.3; ctx.beginPath(); ctx.moveTo(qx, qy); ctx.lineTo(qx + (px - qx) * k, qy + (py - qy) * k); ctx.stroke(); });
+        ctx.fillStyle = 'rgba(79,140,255,.18)'; ctx.beginPath(); ctx.arc(qx, qy, 16, 0, 7); ctx.fill();
+        ctx.fillStyle = '#E3EDFF'; ctx.beginPath(); ctx.arc(qx, qy, 6, 0, 7); ctx.fill();
+        ctx.fillStyle = '#BFD5FF'; ctx.font = '600 12px Segoe UI, system-ui, sans-serif'; ctx.textAlign = 'center'; ctx.fillText('query embedding (simulated)', qx, qy - 22);
       }
       pts.forEach(p => {
         p.alpha = Math.min(1, p.alpha + dt / 900); p.hit += ((p.isHit ? 1 : 0) - p.hit) * 0.08;
         const [x, y] = P(p);
-        if (p.hit > 0.05) { ctx.fillStyle = `rgba(56,189,248,${0.22 * p.hit})`; ctx.beginPath(); ctx.arc(x, y, 14 + 4 * Math.sin(t / 300), 0, 7); ctx.fill(); }
+        if (p.hit > 0.05) { ctx.fillStyle = `rgba(79,140,255,${0.22 * p.hit})`; ctx.beginPath(); ctx.arc(x, y, 14 + 4 * Math.sin(t / 300), 0, 7); ctx.fill(); }
         ctx.fillStyle = `rgba(${p.col},${0.9 * p.alpha})`; ctx.beginPath(); ctx.arc(x, y, 4.5 + p.hit * 2.5, 0, 7); ctx.fill();
       });
       ctx.textAlign = 'center'; ctx.font = '600 11px Segoe UI, system-ui, sans-serif';
@@ -2597,11 +2576,11 @@ function buildStateMachine() {
   svg.appendChild(s('path', { d: 'M461 56 V121 H486', class: 'edge amber', 'marker-end': 'url(#sm-amber)' }));
   svg.appendChild(s('path', { d: 'M681 56 V121 H656', class: 'edge amber', 'marker-end': 'url(#sm-amber)' }));
   svg.appendChild(s('path', { d: 'M400 56 C400 96 120 96 81 58', class: 'edge amber', 'marker-end': 'url(#sm-amber)' }));
-  svg.appendChild(s('text', { x: 240, y: 98, 'text-anchor': 'middle', fill: '#FBBF24', 'font-size': 11 }, 'lease expired / crash → re-claim (resume from checkpoint)'));
-  svg.appendChild(s('text', { x: 700, y: 92, fill: '#FBBF24', 'font-size': 11 }, 'validation failed after 1 correction'));
-  svg.appendChild(s('text', { x: 300, y: 128, fill: '#FBBF24', 'font-size': 11 }, 'insufficient evidence / budget →'));
+  svg.appendChild(s('text', { x: 240, y: 98, 'text-anchor': 'middle', fill: '#F5B53D', 'font-size': 11 }, 'lease expired / crash → re-claim (resume from checkpoint)'));
+  svg.appendChild(s('text', { x: 700, y: 92, fill: '#F5B53D', 'font-size': 11 }, 'validation failed after 1 correction'));
+  svg.appendChild(s('text', { x: 300, y: 128, fill: '#F5B53D', 'font-size': 11 }, 'insufficient evidence / budget →'));
   svg.appendChild(s('path', { d: 'M1196 56 C1196 84 1160 84 1110 70', class: 'edge amber', 'marker-end': 'url(#sm-amber)' }));
-  svg.appendChild(s('text', { x: 1200, y: 92, fill: '#FBBF24', 'font-size': 11 }, 'SR create failed → retry (idempotent)'));
+  svg.appendChild(s('text', { x: 1200, y: 92, fill: '#F5B53D', 'font-size': 11 }, 'SR create failed → retry (idempotent)'));
   return { svg, nodes, set(state, error) {
     const idx = SM_STATES.indexOf(state);
     SM_STATES.forEach((st, i) => { nodes[st].classList.toggle('done', idx >= 0 && i < idx); nodes[st].classList.toggle('cur', st === state); nodes[st].classList.remove('err'); });
@@ -2612,14 +2591,14 @@ function buildStateMachine() {
 defineScene({
   id: 'memory', title: 'Runtime Memory & Persistent State', short: 'Evidence cards · state machine · worker crash recovery', autoMs: 34000,
   notes: {
-    say: 'Two kinds of memory. Working memory holds evidence and answers during an investigation. Durable execution state — the state machine plus checkpoints — is what lets another worker pick up exactly where a failed one stopped.',
-    points: ['Each tool result becomes a memory card with an evidence reference, sanitized result, retrieval time and freshness.', 'Answers for each enquiry accumulate separately, then consolidate.', 'Click "Simulate Worker Crash": the worker stops, the lease expires, a replacement loads the last checkpoint and resumes — no repeated email, no lost evidence.', 'The checkpoint here uses browser storage with synthetic data only.'],
+    say: 'Two kinds of memory. Working memory holds evidence and answers during an investigation. Durable execution state (the state machine plus checkpoints) is what lets another worker pick up exactly where a failed one stopped.',
+    points: ['Each tool result becomes a memory card with an evidence reference, sanitized result, retrieval time and freshness.', 'Answers for each enquiry accumulate separately, then consolidate.', 'Click "Simulate Worker Crash": the worker stops, the lease expires, a replacement loads the last checkpoint and resumes, no repeated email, no lost evidence.', 'The checkpoint here uses browser storage with synthetic data only.'],
     demo: 'Start, wait for 2–3 memory cards, then press Simulate Worker Crash.'
   },
   render(root, scope) {
-    const bStart = h('button', { class: 'btn sm primary', text: '▶ Start' });
-    const bCrash = h('button', { class: 'btn sm danger', text: '⚡ Simulate Worker Crash' });
-    const bReset = h('button', { class: 'btn sm', text: '↻ Restart' });
+    const bStart = h('button', { class: 'btn sm primary', text: 'Start' });
+    const bCrash = h('button', { class: 'btn sm danger', text: 'Simulate worker crash' });
+    const bReset = h('button', { class: 'btn sm', text: 'Restart' });
     root.appendChild(sceneHead(11, 'State', 'Runtime Memory & Persistent State', null, h('div', { class: 'btn-row' }, [h('span', { class: 'chip', text: 'Scenario C · two enquiries' }), bStart, bCrash, bReset])));
     const sm = buildStateMachine();
     root.appendChild(h('div', { class: 'card sm-wrap rv', style: { padding: '6px 10px' } }, sm.svg));
@@ -2651,7 +2630,7 @@ defineScene({
       obj = { interactionId: 'INT-1003', state: 'OPEN', worker: null, lease: null, checkpoint: 0, intents: [], evidence: [], answers: [], budget: { used: 0, max: plan.budget.max }, emailRequestId: null, serviceRequests: [] };
       clear(cards); clear(answers); clear(cpInfo); ansLabel.style.display = 'none'; sm.set('OPEN'); renderObj();
       wSet(w1, 'idle'); wSet(w2, 'waiting for expired leases'); w2.style.opacity = '.35';
-      player = new Player(scope, plan.events, apply, { onDone: () => cpLog('✓ Interaction completed by ' + worker, '#34D399') });
+      player = new Player(scope, plan.events, apply, { onDone: () => cpLog('✓ Interaction completed by ' + worker, '#2FCB8A') });
     }
     function checkpoint(i) {
       cpSeq++; obj.checkpoint = cpSeq;
@@ -2689,20 +2668,20 @@ defineScene({
         const at = obj.state;
         sm.set(at, true);
         wSet(w1, 'CRASHED · process terminated (simulated)', 'crash');
-        cpLog(`✕ Worker W-01 crashed during ${at}`, '#F87171');
+        cpLog(`✕ Worker W-01 crashed during ${at}`, '#F25C62');
         await sc.wait(1400);
-        cpLog('… lease on INT-1003 expired (simulated 120 s)', '#FBBF24');
+        cpLog('… lease on INT-1003 expired (simulated 120 s)', '#F5B53D');
         await sc.wait(900);
         w2.style.opacity = '1'; wSet(w2, 'claiming expired lease…');
         await sc.wait(900);
         const cp = PersistentStateManager.load();
         worker = 'W-02';
-        cpLog(`W-02 loaded checkpoint #${cp.obj.checkpoint} · state=${cp.obj.state} · evidence=${cp.obj.evidence.length} · source=${(() => { try { return localStorage.getItem(PersistentStateManager.KEY) ? 'localStorage' : 'memory'; } catch (e) { return 'memory'; } })()}`, '#38BDF8');
+        cpLog(`W-02 loaded checkpoint #${cp.obj.checkpoint} · state=${cp.obj.state} · evidence=${cp.obj.evidence.length} · source=${(() => { try { return localStorage.getItem(PersistentStateManager.KEY) ? 'localStorage' : 'memory'; } catch (e) { return 'memory'; } })()}`, '#4F8CFF');
         obj = cp.obj; obj.worker = 'W-02'; obj.lease = 'expires t+120s (new lease)'; renderObj();
         sm.set(obj.state);
         wSet(w2, 'resuming INT-1003 from checkpoint', 'ok');
         const replay = player.i - (cp.eventIndex + 1);
-        if (replay > 0) cpLog(`re-executing ${replay} step(s) after checkpoint · read-only, idempotent`, '#94A3B8');
+        if (replay > 0) cpLog(`re-executing ${replay} step(s) after checkpoint · read-only, idempotent`, '#9AA3B0');
         player.i = cp.eventIndex + 1;
         await sc.wait(700);
         player.resume();
@@ -2723,13 +2702,13 @@ defineScene({
   id: 'validation', title: 'Response Generation & Validation', short: 'Claim-to-evidence mapping · unsupported claim detection', autoMs: 26000,
   notes: {
     say: 'The response is generated from verified evidence and approved templates, and every factual sentence is mapped to the evidence that supports it. Before sending, eight validation checks run.',
-    points: ['Hover a sentence to see its evidence; hover evidence to see which sentences rely on it.', '"Inject Unsupported Claim" adds a promise that no policy supports — the validator flags evidence, policy and commitment failures and highlights it in red.', 'One bounded correction attempt is allowed. If it still fails — toggle "Force correction failure" — the case goes to manual review.', 'These are demonstrations of proposed mechanisms, not a complete production validator.'],
+    points: ['Hover a sentence to see its evidence; hover evidence to see which sentences rely on it.', '"Inject Unsupported Claim" adds a promise that no policy supports; the validator flags evidence, policy and commitment failures and highlights it in red.', 'One bounded correction attempt is allowed. If it still fails, toggle "Force correction failure", and the case goes to manual review.', 'These are demonstrations of proposed mechanisms, not a complete production validator.'],
     demo: 'Click Inject Unsupported Claim; then repeat with the force-failure toggle on.'
   },
   render(root, scope) {
-    const bVal = h('button', { class: 'btn sm', text: '✓ Run validation' });
-    const bInj = h('button', { class: 'btn sm danger', text: '⚠ Inject Unsupported Claim' });
-    const bReset = h('button', { class: 'btn sm', text: '↻ Reset' });
+    const bVal = h('button', { class: 'btn sm', text: 'Run validation' });
+    const bInj = h('button', { class: 'btn sm danger', text: 'Inject unsupported claim' });
+    const bReset = h('button', { class: 'btn sm', text: 'Reset' });
     const forceT = toggleEl('Force correction failure', () => {}, 'danger');
     root.appendChild(sceneHead(12, 'Grounded output', 'Response Generation & Validation', null, h('div', { class: 'btn-row' }, [bVal, bInj, forceT, bReset])));
     const plan = AgentOrchestrator.plan(SCENARIOS.A);
@@ -2842,13 +2821,13 @@ class ServiceRequestSimulator {
 defineScene({
   id: 'delivery', title: 'Reliable Delivery & FYI SR', short: 'Transactional outbox · idempotency · partial-failure recovery', autoMs: 30000,
   notes: {
-    say: 'Sending an email and creating an SR touch two external systems that cannot share a transaction with our database. So we persist intent first — state plus an outbox record — and make every external call idempotent.',
+    say: 'Sending an email and creating an SR touch two external systems that cannot share a transaction with our database. So we persist intent first, state plus an outbox record — and make every external call idempotent.',
     points: ['Success path: validate, authorize, generate a request ID, persist state and outbox atomically, deliver, record result, create the FYI SR, complete.', '"Simulate Partial Failure": the email is sent but the application crashes before creating the SR.', 'On recovery the worker sees the delivery record, suppresses a duplicate email, and resumes the pending SR creation with its own idempotency key.', 'Honest caveat: the outbox gives at-least-once attempts; reliable deduplication depends on the email service supporting request-ID dedupe or status lookup, plus reconciliation.'],
     demo: 'Run the success path once, then Simulate Partial Failure.'
   },
   render(root, scope) {
-    const bOk = h('button', { class: 'btn sm primary', text: '▶ Run Success Path' });
-    const bFail = h('button', { class: 'btn sm danger', text: '⚡ Simulate Partial Failure' });
+    const bOk = h('button', { class: 'btn sm primary', text: 'Run success path' });
+    const bFail = h('button', { class: 'btn sm danger', text: 'Simulate partial failure' });
     const counters = h('span', { class: 'chip mono', text: 'emails delivered 0 · duplicates suppressed 0 · SRs 0' });
     root.appendChild(sceneHead(13, 'Distributed reliability', 'Reliable Email Delivery & FYI SR Creation', null, h('div', { class: 'btn-row' }, [bOk, bFail])));
     const grid = h('div', { class: 'dl-grid' });
@@ -2868,7 +2847,7 @@ defineScene({
       appSiebel: s('path', { d: 'M260 216 H300 V272 H645 V336 H730', class: 'edge green', 'marker-end': 'url(#dl-green)' }),
     };
     Object.values(paths).forEach(p => svg.appendChild(p));
-    svg.appendChild(s('text', { x: 160, y: 300, fill: '#64748B', 'font-size': 11 }, 'state + checkpoint'));
+    svg.appendChild(s('text', { x: 160, y: 300, fill: '#6B7480', 'font-size': 11 }, 'state + checkpoint'));
     const sys = {};
     Object.entries(sysDefs).forEach(([k, d]) => {
       const g = s('g', { class: 'sysn' }, [s('rect', { x: d.x, y: d.y, width: d.w, height: d.h, rx: 12 }), iconG(d.ic, d.x + 30, d.y + d.h / 2, 26), s('text', { x: d.x + d.w / 2 + 18, y: d.y + 42 }, d.l), s('text', { class: 's', x: d.x + d.w / 2 + 18, y: d.y + 62 }, d.s2)]);
@@ -2895,7 +2874,7 @@ defineScene({
       h('div', { class: 'concept' }, [h('b', { text: 'Transactional outbox' }), 'State change and "email to send" are committed together; delivery happens after commit.']),
       h('div', { class: 'concept' }, [h('b', { text: 'Reconciliation' }), 'Periodic comparison with email-service and Siebel records resolves anything left uncertain.'])
     ]));
-    root.appendChild(h('p', { class: 'small rv', style: { color: '#FBBF24', margin: '8px 0 0', textAlign: 'center' }, text: 'Note: the outbox pattern alone does not guarantee exactly-once delivery. Reliable deduplication depends on email-service capabilities (request-ID dedupe or status lookup) and reconciliation.' }));
+    root.appendChild(h('p', { class: 'small rv', style: { color: '#F5B53D', margin: '8px 0 0', textAlign: 'center' }, text: 'Note: the outbox pattern alone does not guarantee exactly-once delivery. Reliable deduplication depends on email-service capabilities (request-ID dedupe or status lookup) and reconciliation.' }));
     Anim.reveal(root, scope, 40);
 
     let run = null, mail, srs;
@@ -2978,12 +2957,12 @@ defineScene({
   id: 'scale', title: 'Parallel Workers & Scalability', short: 'Atomic claims · throughput · retries & circuit breaker', autoMs: 30000,
   notes: {
     say: 'Throughput scales by adding stateless workers that claim interactions independently. Correctness comes from the atomic claim, not from coordination between workers.',
-    points: ['Adjust workers, arrival rate, processing time and API capacity; throughput is the minimum of worker capacity and API capacity — numbers are illustrative, from a deterministic formula, not benchmarks.', '"Attempt Duplicate Claim": two workers race for the same record; the conditional update succeeds for exactly one.', '"Simulate API Outage": bounded retries with exponential backoff, the circuit opens, a single half-open probe, then recovery.', 'Expired leases are how a crashed worker’s interaction returns to the pool.'],
+    points: ['Adjust workers, arrival rate, processing time and API capacity; throughput is the minimum of worker capacity and API capacity. Numbers are illustrative, from a deterministic formula, not benchmarks.', '"Attempt Duplicate Claim": two workers race for the same record; the conditional update succeeds for exactly one.', '"Simulate API Outage": bounded retries with exponential backoff, the circuit opens, a single half-open probe, then recovery.', 'Expired leases are how a crashed worker’s interaction returns to the pool.'],
     demo: 'Drop API capacity to see the bottleneck move from workers to the API.'
   },
   render(root, scope) {
-    const bDup = h('button', { class: 'btn sm warn', text: '⚔ Attempt Duplicate Claim' });
-    const bOut = h('button', { class: 'btn sm danger', text: '⚡ Simulate API Outage' });
+    const bDup = h('button', { class: 'btn sm warn', text: 'Attempt duplicate claim' });
+    const bOut = h('button', { class: 'btn sm danger', text: 'Simulate API outage' });
     root.appendChild(sceneHead(14, 'Horizontal scale', 'Parallel Workers & Scalability', null, h('div', { class: 'btn-row' }, [h('span', { class: 'tag-sim', text: 'Illustrative · deterministic model' }), bDup, bOut])));
     const grid = h('div', { class: 'sc-grid' });
     const qCol = h('div', { class: 'card queue-col rv' });
@@ -3008,7 +2987,7 @@ defineScene({
     const side = h('div', { class: 'card panel rv' }, [h('div', { class: 'card-title', text: 'Capacity model' }),
       slider('workers', 'Workers', 1, 6, 1, 3, ''), slider('incoming', 'Incoming interactions / min', 2, 40, 1, 8, ''), slider('avg', 'Average processing time', 10, 120, 5, 30, ' s'), slider('api', 'Enterprise API capacity (calls / min)', 10, 200, 5, 120, ''),
       h('div', { class: 'stat-grid' }, [metric('thr', 'Throughput / min'), metric('bott', 'Bottleneck'), metric('util', 'Worker utilization'), metric('trend', 'Queue trend')]),
-      h('div', { class: 'small muted', style: { margin: '8px 0', lineHeight: 1.5 }, text: 'throughput = min(workers × 60 / avg, API capacity ÷ 5 calls per interaction). Illustrative only — not a production benchmark.' }),
+      h('div', { class: 'small muted', style: { margin: '8px 0', lineHeight: 1.5 }, text: 'throughput = min(workers × 60 / avg, API capacity ÷ 5 calls per interaction). Illustrative only, not a production benchmark.' }),
       h('div', { class: 'card-title', style: { marginTop: '6px' }, text: 'Circuit breaker · Payment API' }), h('div', { class: 'cb-state' }, cbEls)]);
     grid.append(main, side);
     root.appendChild(grid);
@@ -3023,7 +3002,7 @@ defineScene({
     function buildWorkers() {
       const prev = workers;
       workers = Array.from({ length: ctrl.workers }, (_, i) => prev[i] || { id: 'W-' + pad2(i + 1), item: null, prog: 0, dur: 0, done: 0 });
-      prev.slice(ctrl.workers).forEach(w => { if (w.item) { Q.records.get(w.item).status = 'OPEN'; Q.records.get(w.item).version++; Q.items.unshift(w.item); logL(`${w.id} scaled in · ${w.item} lease released → OPEN`, '#FBBF24'); } });
+      prev.slice(ctrl.workers).forEach(w => { if (w.item) { Q.records.get(w.item).status = 'OPEN'; Q.records.get(w.item).version++; Q.items.unshift(w.item); logL(`${w.id} scaled in · ${w.item} lease released → OPEN`, '#F5B53D'); } });
       clear(workersEl);
       workers.forEach(w => {
         w.el = h('div', { class: 'worker' }); w.st = h('span', { class: 'badge plain', text: 'IDLE' }); w.it = h('div', { class: 'wi' }); w.ws = h('div', { class: 'ws' }); w.bar = h('i');
@@ -3039,7 +3018,7 @@ defineScene({
       out.util.textContent = Math.round(Math.min(1, ctrl.incoming / Math.max(0.01, thr)) * Math.min(1, thr / workerCap) * 100) + '%';
       const tr = ctrl.incoming - thr;
       out.trend.textContent = tr > 0.05 ? `+${tr.toFixed(1)}/min ↑` : tr < -0.05 ? 'draining ↓' : 'stable';
-      out.trend.style.color = tr > 0.05 ? '#FBBF24' : '#34D399';
+      out.trend.style.color = tr > 0.05 ? '#F5B53D' : '#2FCB8A';
       return { thr, workerCap, apiCap };
     }
     buildWorkers(); compute();
@@ -3094,19 +3073,19 @@ defineScene({
         const id = Q.items[0]; const ver = Q.records.get(id).version;
         renderQueue(); qList.firstChild && qList.firstChild.classList.add('dup');
         const [a, b] = [workers[0], workers[1] || workers[0]];
-        logL(`${a.id} and ${b.id} both read ${id} (status OPEN, version ${ver})`, '#FBBF24');
+        logL(`${a.id} and ${b.id} both read ${id} (status OPEN, version ${ver})`, '#F5B53D');
         await sc.wait(900);
-        logL(`UPDATE interaction SET status='CLAIMED', owner=?, version=version+1 WHERE id='${id}' AND version=${ver}`, '#94A3B8');
+        logL(`UPDATE interaction SET status='CLAIMED', owner=?, version=version+1 WHERE id='${id}' AND version=${ver}`, '#9AA3B0');
         await sc.wait(700);
         if (a.item) { Q.records.get(a.item).status = 'OPEN'; Q.records.get(a.item).version++; Q.items.splice(1, 0, a.item); a.item = null; }
         const r1 = Q.claim(id, a.id, ver);
         a.item = id; a.prog = 0; a.dur = ctrl.avg * K;
         a.el.className = 'worker win'; a.st.className = 'badge plain ok'; a.st.textContent = 'CLAIMED'; a.it.textContent = id; a.ws.textContent = `rows updated = ${r1.rows} · lock acquired`;
-        logL(`${a.id}: rows updated = ${r1.rows} → claim succeeded (version ${r1.version})`, '#34D399');
+        logL(`${a.id}: rows updated = ${r1.rows} → claim succeeded (version ${r1.version})`, '#2FCB8A');
         await sc.wait(600);
         const r2 = Q.claim(id, b.id, ver);
         if (b !== a) { b.el.className = 'worker rej'; b.st.className = 'badge plain danger'; b.st.textContent = 'REJECTED'; b.it.textContent = id; b.ws.textContent = `rows updated = ${r2.rows} · version mismatch`; }
-        logL(`${b.id}: rows updated = ${r2.rows} → claim rejected (no duplicate processing)`, '#F87171');
+        logL(`${b.id}: rows updated = ${r2.rows} → claim rejected (no duplicate processing)`, '#F25C62');
         renderQueue();
         await sc.wait(2400);
         if (b !== a) { b.item = null; }
@@ -3118,25 +3097,25 @@ defineScene({
       apiDown = true;
       const o = scope.child('outage');
       o.run(async sc => {
-        logL('Payment API returning 503 Service Unavailable (simulated)', '#F87171');
+        logL('Payment API returning 503 Service Unavailable (simulated)', '#F25C62');
         const backoff = [200, 400, 800];
         for (let i = 0; i < backoff.length; i++) {
           await sc.wait(500);
-          logL(`attempt ${i + 1} failed · retry in ${backoff[i]} ms (exponential backoff)`, '#FBBF24');
+          logL(`attempt ${i + 1} failed · retry in ${backoff[i]} ms (exponential backoff)`, '#F5B53D');
           await sc.wait(backoff[i] * 2);
         }
-        logL('attempt 4 failed · retry budget exhausted · failure rate 100% > 50% threshold', '#F87171');
+        logL('attempt 4 failed · retry budget exhausted · failure rate 100% > 50% threshold', '#F25C62');
         setCB('OPEN');
-        logL('circuit OPEN · calls short-circuited, interactions parked (no hammering)', '#F87171');
+        logL('circuit OPEN · calls short-circuited, interactions parked (no hammering)', '#F25C62');
         await sc.wait(3200);
         setCB('HALF_OPEN');
-        logL('circuit HALF_OPEN · permitting 1 limited recovery test call', '#FBBF24');
+        logL('circuit HALF_OPEN · permitting 1 limited recovery test call', '#F5B53D');
         await sc.wait(1400);
         apiDown = false;
-        logL('test call succeeded (200 OK, 188 ms) · service restored', '#34D399');
+        logL('test call succeeded (200 OK, 188 ms) · service restored', '#2FCB8A');
         await sc.wait(600);
         setCB('CLOSED');
-        logL('circuit CLOSED · parked interactions resume', '#34D399');
+        logL('circuit CLOSED · parked interactions resume', '#2FCB8A');
       });
     });
   }
@@ -3149,12 +3128,12 @@ const ILLUSTRATIVE_UNIT_PER_1K_TOKENS = 1; // illustrative cost units, not real 
 defineScene({
   id: 'observability', title: 'Enterprise Observability', short: 'Metrics · distributed trace waterfall · audit', autoMs: 24000,
   notes: {
-    say: 'Everything the agent does is observable. Metrics tell us how the system is behaving, traces show where time is spent for any single interaction, and sanitized logs explain each decision — all joined by a correlation ID.',
-    points: ['Every number here comes from runs of this demo simulation (including any you ran in the live demo) — nothing is a production figure.', 'Cost is shown in illustrative units per 1k tokens, not real pricing.', 'Click any span in the trace waterfall to inspect it.', 'Three pillars: logs, metrics, traces — all sanitized.'],
+    say: 'Everything the agent does is observable. Metrics tell us how the system is behaving, traces show where time is spent for any single interaction, and sanitized logs explain each decision, all joined by a correlation ID.',
+    points: ['Every number here comes from runs of this demo simulation (including any you ran in the live demo). Nothing is a production figure.', 'Cost is shown in illustrative units per 1k tokens, not real pricing.', 'Click any span in the trace waterfall to inspect it.', 'Three pillars: logs, metrics, traces, all sanitized.'],
     demo: 'Click "Run simulated batch" to add five more runs and watch the charts update.'
   },
   render(root, scope) {
-    const bBatch = h('button', { class: 'btn sm primary', text: '▶ Run simulated batch (A–E)' });
+    const bBatch = h('button', { class: 'btn sm primary', text: 'Run simulated batch (A–E)' });
     const src = h('span', { class: 'tag-sim' });
     root.appendChild(sceneHead(15, 'Operations', 'Enterprise Observability', null, h('div', { class: 'btn-row' }, [src, bBatch])));
     const grid = h('div', { class: 'obs-grid' });
@@ -3168,7 +3147,7 @@ defineScene({
     const traceTitle = h('div', { class: 'card-title', style: { margin: 0 } });
     const trace = h('div', { class: 'card trace-card rv' }, [
       h('div', { style: { display: 'flex', flexDirection: 'column', minHeight: 0, gap: '8px' } }, [h('div', { class: 'panel-head', style: { margin: 0 } }, [traceTitle, h('span', { class: 'small muted', text: 'click a span to inspect' })]), traceRows]),
-      h('div', { style: { display: 'flex', flexDirection: 'column', gap: '8px', minHeight: 0 } }, [h('div', { class: 'pillars' }, [h('span', { style: { borderColor: 'rgba(56,189,248,.5)' }, text: 'Logs' }), h('span', { style: { borderColor: 'rgba(167,139,250,.5)' }, text: 'Metrics' }), h('span', { style: { borderColor: 'rgba(52,211,153,.5)' }, text: 'Traces' })]), traceDetail])
+      h('div', { style: { display: 'flex', flexDirection: 'column', gap: '8px', minHeight: 0 } }, [h('div', { class: 'pillars' }, [h('span', { style: { borderColor: 'rgba(79,140,255,.5)' }, text: 'Logs' }), h('span', { style: { borderColor: 'rgba(157,123,255,.5)' }, text: 'Metrics' }), h('span', { style: { borderColor: 'rgba(47,203,138,.5)' }, text: 'Traces' })]), traceDetail])
     ]);
     grid.append(kpiRow, cProc, cTools, cTok, cLat, trace);
     root.appendChild(grid);
@@ -3179,34 +3158,34 @@ defineScene({
     function runs() { const own = MetricsCollector.runs; return own.length >= 5 ? own : baseline().concat(own); }
     function drawLine(svg, vals, color) {
       clear(svg); const W = 340, H = 170, n = vals.length, max = Math.max(1, ...vals);
-      for (let i = 0; i <= 3; i++) svg.appendChild(s('line', { x1: 0, x2: W, y1: 10 + i * 50, y2: 10 + i * 50, stroke: 'rgba(148,163,184,.08)' }));
+      for (let i = 0; i <= 3; i++) svg.appendChild(s('line', { x1: 0, x2: W, y1: 10 + i * 50, y2: 10 + i * 50, stroke: 'rgba(154,163,176,.08)' }));
       const pts = vals.map((v, i) => [n > 1 ? i / (n - 1) * (W - 20) + 10 : W / 2, H - 14 - v / max * (H - 34)]);
       const d = pts.map((p, i) => (i ? 'L' : 'M') + p[0] + ' ' + p[1]).join(' ');
       svg.appendChild(s('path', { d: d + ` L${pts[pts.length - 1][0]} ${H - 14} L${pts[0][0]} ${H - 14}Z`, fill: color, opacity: .1 }));
       const line = s('path', { d, fill: 'none', stroke: color, 'stroke-width': 2.2 }); svg.appendChild(line);
       pts.forEach(p => svg.appendChild(s('circle', { cx: p[0], cy: p[1], r: 2.8, fill: color })));
-      svg.appendChild(s('text', { x: 6, y: 18, fill: '#94A3B8', 'font-size': 11 }, String(max)));
+      svg.appendChild(s('text', { x: 6, y: 18, fill: '#9AA3B0', 'font-size': 11 }, String(max)));
       Anim.draw(line, scope, 900);
     }
     function drawBars(svg, vals, labels, colorFn) {
       clear(svg); const W = 340, H = 170, n = vals.length, max = Math.max(1, ...vals), bw = Math.min(34, (W - 20) / n - 6);
-      for (let i = 0; i <= 3; i++) svg.appendChild(s('line', { x1: 0, x2: W, y1: 10 + i * 46, y2: 10 + i * 46, stroke: 'rgba(148,163,184,.08)' }));
+      for (let i = 0; i <= 3; i++) svg.appendChild(s('line', { x1: 0, x2: W, y1: 10 + i * 46, y2: 10 + i * 46, stroke: 'rgba(154,163,176,.08)' }));
       vals.forEach((v, i) => {
         const x = 10 + i * ((W - 20) / n) + ((W - 20) / n - bw) / 2, hh = v / max * (H - 40);
         const r = s('rect', { x, y: H - 22 - hh, width: bw, height: hh, rx: 3, fill: colorFn(i), style: `transform-origin:${x}px ${H - 22}px; transform: scaleY(0); transition: transform .7s cubic-bezier(.16,1,.3,1) ${i * 40}ms` });
         svg.appendChild(r); requestAnimationFrame(() => requestAnimationFrame(() => { r.style.transform = 'scaleY(1)'; }));
-        svg.appendChild(s('text', { x: x + bw / 2, y: H - 26 - hh, 'text-anchor': 'middle', fill: '#CBD5E1', 'font-size': 10 }, String(v)));
-        svg.appendChild(s('text', { x: x + bw / 2, y: H - 8, 'text-anchor': 'middle', fill: '#64748B', 'font-size': 9.5 }, labels[i]));
+        svg.appendChild(s('text', { x: x + bw / 2, y: H - 26 - hh, 'text-anchor': 'middle', fill: '#CED4DC', 'font-size': 10 }, String(v)));
+        svg.appendChild(s('text', { x: x + bw / 2, y: H - 8, 'text-anchor': 'middle', fill: '#6B7480', 'font-size': 9.5 }, labels[i]));
       });
     }
     function drawHBars(svg, entries) {
       clear(svg); const W = 340, max = Math.max(1, ...entries.map(e => e[1]));
       entries.forEach(([k, v], i) => {
         const y = 8 + i * 26, w = v / max * 170;
-        svg.appendChild(s('text', { x: 0, y: y + 13, fill: '#94A3B8', 'font-size': 10.5 }, k));
-        const r = s('rect', { x: 118, y: y + 3, width: w, height: 13, rx: 3, fill: v > 1000 ? '#FBBF24' : '#818CF8', style: `transform-origin:118px 0; transform: scaleX(0); transition: transform .8s cubic-bezier(.16,1,.3,1) ${i * 60}ms` });
+        svg.appendChild(s('text', { x: 0, y: y + 13, fill: '#9AA3B0', 'font-size': 10.5 }, k));
+        const r = s('rect', { x: 118, y: y + 3, width: w, height: 13, rx: 3, fill: v > 1000 ? '#F5B53D' : '#2DC5B4', style: `transform-origin:118px 0; transform: scaleX(0); transition: transform .8s cubic-bezier(.16,1,.3,1) ${i * 60}ms` });
         svg.appendChild(r); requestAnimationFrame(() => requestAnimationFrame(() => { r.style.transform = 'scaleX(1)'; }));
-        svg.appendChild(s('text', { x: 124 + w, y: y + 14, fill: '#CBD5E1', 'font-size': 10.5 }, v + ' ms'));
+        svg.appendChild(s('text', { x: 124 + w, y: y + 14, fill: '#CED4DC', 'font-size': 10.5 }, v + ' ms'));
       });
       void W;
     }
@@ -3225,9 +3204,9 @@ defineScene({
       Anim.count(kv.tok, scope, tok, 900, v => Math.round(v).toLocaleString('en-US')); kv.toks.textContent = 'deterministic estimate';
       Anim.count(kv.cost, scope, tok / 1000 * ILLUSTRATIVE_UNIT_PER_1K_TOKENS, 900, v => v.toFixed(1) + ' u'); kv.costs.textContent = 'illustrative units, not pricing';
       const last = R.slice(-10);
-      drawLine(cProc.svg, R.map((_, i) => i + 1), '#38BDF8');
-      drawBars(cTools.svg, last.map(r => r.toolCalls), last.map(r => r.scenario), i => last[i].outcome === 'manual' ? '#FBBF24' : '#34D399');
-      drawBars(cTok.svg, last.map(r => r.tokens), last.map(r => r.scenario), () => '#A78BFA');
+      drawLine(cProc.svg, R.map((_, i) => i + 1), '#4F8CFF');
+      drawBars(cTools.svg, last.map(r => r.toolCalls), last.map(r => r.scenario), i => last[i].outcome === 'manual' ? '#F5B53D' : '#2FCB8A');
+      drawBars(cTok.svg, last.map(r => r.tokens), last.map(r => r.scenario), () => '#9D7BFF');
       const lat = {}; const cnt = {};
       R.forEach(r => Object.entries(r.apiLat).forEach(([k, v]) => { lat[k] = (lat[k] || 0) + v; cnt[k] = (cnt[k] || 0) + 1; }));
       drawHBars(cLat.svg, Object.keys(lat).sort().slice(0, 6).map(k => [k.replace(' System', '').replace(' Information', ' Info'), Math.round(lat[k] / cnt[k])]));
@@ -3237,9 +3216,9 @@ defineScene({
       clear(traceRows);
       traceTitle.textContent = `Distributed trace · Interaction ${run.interactionId} · ${run.simMs.toLocaleString('en-US')} ms (synthetic)`;
       const total = run.simMs;
-      const col = { llm: '#A78BFA', gate: '#5EEAD4', api: '#818CF8', kb: '#38BDF8', app: '#34D399', rule: '#FCD34D', 'api-err': '#F87171' };
+      const col = { llm: '#9D7BFF', gate: '#45D6C4', api: '#2DC5B4', kb: '#4F8CFF', app: '#2FCB8A', rule: '#F8CD6B', 'api-err': '#F25C62' };
       run.spans.forEach((sp, i) => {
-        const bar = h('i', { style: { left: (sp.start / total * 100) + '%', width: Math.max(0.6, sp.dur / total * 100) + '%', background: col[sp.kind] || '#94A3B8', animationDelay: (i * 40) + 'ms' } });
+        const bar = h('i', { style: { left: (sp.start / total * 100) + '%', width: Math.max(0.6, sp.dur / total * 100) + '%', background: col[sp.kind] || '#9AA3B0', animationDelay: (i * 40) + 'ms' } });
         const row = h('div', { class: 'trow' + (i === selSpan ? ' sel' : '') }, [h('span', { class: 'tn', text: (i === run.spans.length - 1 ? '└─ ' : '├─ ') + sp.name }), h('div', { class: 'tb' }, bar), h('span', { class: 'td', text: sp.dur + ' ms' })]);
         row.addEventListener('click', () => { selSpan = i; $$('.trow', traceRows).forEach((r, j) => r.classList.toggle('sel', j === i)); detail(run, sp, i); });
         traceRows.appendChild(row);
@@ -3263,7 +3242,7 @@ defineScene({
   id: 'deployment', title: 'Safe Deployment Strategy', short: 'Six phases · shadow mode comparison', autoMs: 22000,
   notes: {
     say: 'We would earn the right to automate in stages. Synthetic PoC first, then controlled integration, then shadow mode where the agent investigates the same enquiries as staff without sending anything.',
-    points: ['All phases are proposed — none are presented as completed.', 'Shadow mode compares factual accuracy, evidence coverage, policy compliance, investigation time and response quality.', 'The comparison values are deliberately blank: they are measured in a pilot against criteria agreed in advance.', 'Automation is enabled only after evaluation criteria, security approvals and operational controls are satisfied.'],
+    points: ['All phases are proposed: none are presented as completed.', 'Shadow mode compares factual accuracy, evidence coverage, policy compliance, investigation time and response quality.', 'The comparison values are deliberately blank: they are measured in a pilot against criteria agreed in advance.', 'Automation is enabled only after evaluation criteria, security approvals and operational controls are satisfied.'],
     demo: 'Click each phase; Shadow Mode shows the side-by-side lanes.'
   },
   render(root, scope) {
@@ -3328,7 +3307,7 @@ defineScene({
     demo: 'Click "Replay" to reveal the statements again.'
   },
   render(root, scope) {
-    const replay = h('button', { class: 'btn sm', text: '↻ Replay', onclick: () => go() });
+    const replay = h('button', { class: 'btn sm', text: 'Replay', onclick: () => go() });
     root.appendChild(sceneHead(17, 'Principles', 'Architectural Design Principles', null, replay));
     const P = ['The AI reasons. The application controls execution.', 'The model never receives unrestricted enterprise access.', 'Every action is authorized.', 'Every answer must be grounded in evidence.', 'Every important operation is recoverable and auditable.', 'Every unresolved case has a safe escalation path.'];
     const prs = P.map((t, i) => h('div', { class: 'pr' }, [h('span', { class: 'pnum', text: pad2(i + 1) }), h('div', { class: 'ptx' }, t.split(' ').map((w, j) => h('span', { style: { transitionDelay: (j * 55) + 'ms' }, text: w + ' ' })))]));
@@ -3351,52 +3330,42 @@ defineScene({
    SCENE 18 — CLOSING
    ====================================================================== */
 defineScene({
-  id: 'closing', title: 'Intelligence with Governance', short: 'Closing · jump points', ambient: 0.7, autoMs: 20000,
+  id: 'closing', title: 'Intelligence with Governance', short: 'Summary · proposed next step', ambient: 0.7, autoMs: 20000,
   notes: {
-    say: 'To close: this is not a chatbot connected to a database. It is a governed enterprise AI architecture — dynamic investigation, controlled data access, secure execution, deterministic validation, failure recovery and full observability. Beyond automation: intelligence with governance.',
+    say: 'To close: this is not a chatbot connected to a database. It is a governed enterprise AI architecture: dynamic investigation, controlled data access, secure execution, deterministic validation, failure recovery and full observability. Beyond automation: intelligence with governance.',
     points: ['Offer the live demo or the Q&A reference for deeper questions.', 'Next steps would be agreeing PoC scope, evaluation criteria and the approval items (LLM, tokenization, infrastructure).'],
     demo: 'Use the buttons to jump straight into any part for questions.'
   },
   render(root, scope, ctx) {
     root.classList.add('closing');
-    const svg = s('svg', { class: 'close-svg', viewBox: '0 0 560 380' });
-    const C = { x: 280, y: 190 };
-    const sysList = [['Siebel CRM', 'crm'], ['Payments', 'pay'], ['Cards', 'card'], ['Accounts', 'account'], ['Knowledge', 'book'], ['Email', 'mail'], ['Audit', 'pulse'], ['Service Req.', 'sr']];
-    const linkG = s('g'), nodeG = s('g');
-    svg.append(linkG, nodeG);
-    const items = sysList.map(([l, ic], i) => {
-      const a = (i / sysList.length) * Math.PI * 2 - Math.PI / 2;
-      const x = C.x + Math.cos(a) * 230, y = C.y + Math.sin(a) * 150;
-      const line = s('path', { d: `M${C.x} ${C.y} L${x} ${y}`, class: 'edge cyan', 'stroke-opacity': .45, 'stroke-width': 1.4 });
-      linkG.appendChild(line); line.style.opacity = '0';
-      const g = s('g', { opacity: 0 }, [s('circle', { cx: x, cy: y, r: 20, fill: '#0E1828', stroke: 'rgba(56,189,248,.5)' }), iconG(ic, x, y, 18, 'ico'), s('text', { x, y: y + 34, 'text-anchor': 'middle', fill: '#94A3B8', 'font-size': 11 }, l)]);
-      g.querySelector('.ico').setAttribute('stroke', '#7DD3FC');
-      nodeG.appendChild(g);
-      return { line, g };
-    });
-    const core = buildCore(180, false);
-    const coreG = s('g', { transform: `translate(${C.x - 90},${C.y - 90})` }); Array.from(core.svg.childNodes).forEach(n => coreG.appendChild(n));
-    nodeG.appendChild(coreG);
-    const title = h('h2', { class: 'close-title', text: 'Beyond Automation.' });
-    title.style.opacity = '0';
-    const sub = h('div', { class: 'close-sub rv', text: 'Secure. Explainable. Scalable. Evidence-driven.' });
+    const TAKE = [
+      ['p', 'Dynamic investigation', 'The agent decides what to look up next, inside a fixed tool budget.'],
+      ['t', 'Controlled data access', 'Typed, read-only tools; customer data is tokenized before the model sees it.'],
+      ['g', 'Secure execution', 'Every proposed action passes a deterministic policy gate.'],
+      ['s', 'Deterministic validation', 'Each sentence maps to evidence before an email is authorized.'],
+      ['w', 'Failure recovery', 'Checkpoints, an outbox and idempotency keys survive crashes without duplicates.'],
+      ['v', 'Full observability', 'Sanitized logs, metrics and traces joined by one correlation ID.']
+    ];
+    const left = h('div', { class: 'close-left' }, [
+      h('div', { class: 'eyebrow rv' }, [h('span', { class: 'idx', text: '18' }), 'Summary']),
+      h('h2', { class: 'close-title rv' }, ['Intelligence with ', h('span', { class: 'hl', text: 'governance' })]),
+      h('p', { class: 'close-lede rv', text: 'Not a chatbot connected to a database: a governed agent that investigates, proves its answers and escalates what it cannot prove.' }),
+      h('div', { class: 'take-grid' }, TAKE.map(([c, t, d]) => h('div', { class: 'take rv ' + c }, [h('b', { text: t }), h('span', { text: d })])))
+    ]);
     const btn = (t, fn, cls) => h('button', { class: 'btn ' + (cls || ''), text: t, onclick: fn });
-    const btns = h('div', { class: 'close-btns rv' }, [btn('↻ Replay Presentation', () => Presenter.restart()), btn('▶ Open Live Demo', () => ctx.go('demo'), 'primary'), btn('Explore Architecture', () => ctx.go('architecture')), btn('View Technology Stack', () => ctx.go('stack')), btn('Review Technical Q&A', () => QA.open())]);
-    root.append(svg, title, sub, btns);
-    scope.run(async sc => {
-      await sc.wait(300);
-      for (const it of items) { Anim.prepDraw(it.line); it.line.style.opacity = ''; it.g.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 500 / Clock.speed, fill: 'forwards' }); Anim.draw(it.line, sc, 600); await sc.wait(150); }
-      title.classList.add('swap-in'); title.style.opacity = '';
-      await sc.wait(1800);
-      title.classList.remove('swap-in'); title.classList.add('swap-out');
-      await sc.wait(600);
-      title.textContent = 'Intelligence with Governance.'; title.classList.remove('swap-out'); title.classList.add('swap-in');
-      title.style.background = 'linear-gradient(90deg,#E0F2FE,#38BDF8 50%,#A78BFA)'; title.style.webkitBackgroundClip = 'text'; title.style.backgroundClip = 'text'; title.style.color = 'transparent';
-      await sc.wait(700);
-      sub.classList.add('in'); btns.classList.add('in');
-      let k = 0;
-      while (true) { await sc.wait(700); const it = items[k++ % items.length]; Anim.packet(it.line, sc, { color: k % 3 ? COLORS.cyan : COLORS.violet, ms: 1100, reverse: k % 2 === 0, r: 3.5 }); }
-    });
+    const next = h('div', { class: 'card close-next rv' }, [
+      h('div', { class: 'mini-label', text: 'Proposed next step' }),
+      h('h3', { text: 'Approve phase 1: a synthetic-data proof of concept' }),
+      h('ol', null, [
+        h('li', { text: 'Agree PoC scope and evaluation criteria.' }),
+        h('li', { text: 'Confirm the approved LLM endpoint and tokenization approach.' }),
+        h('li', { text: 'Provision a non-production environment with mocked enterprise APIs.' })
+      ]),
+      h('div', { class: 'close-btns' }, [btn('Open live demo', () => ctx.go('demo'), 'primary'), btn('Architecture', () => ctx.go('architecture')), btn('Technology stack', () => ctx.go('stack')), btn('Technical Q&A', () => QA.open())]),
+      h('button', { class: 'btn sm close-replay', text: 'Replay presentation', onclick: () => Presenter.restart() })
+    ]);
+    root.append(h('div', { class: 'close-grid' }, [left, next]));
+    Anim.reveal(root, scope, 60);
   }
 });
 
@@ -3407,7 +3376,7 @@ defineScene({
 const QA_DATA = [
   { q: 'Why Agentic AI instead of traditional automation?',
     s: 'Enquiries vary too much for fixed scripts. An agent decides what to look up next based on what it has already found.',
-    t: 'Rule-based workflows encode every branch in advance. A goal-directed agent selects the next action from a registry of approved tools after each observation, so the investigation path adapts to evidence — while the application bounds that choice with permissions, budgets and validation.',
+    t: 'Rule-based workflows encode every branch in advance. A goal-directed agent selects the next action from a registry of approved tools after each observation, so the investigation path adapts to evidence, while the application bounds that choice with permissions, budgets and validation.',
     e: '“Payment not reflected”: the payment API says “settlement pending”, so the agent decides it needs account limits and then the settlement policy. A different payment state would lead to different next steps.',
     i: 'Spring AI tool calling inside an application-owned loop (goal → select → gate → execute → assess → replan/resolve) with typed tools and deterministic stop conditions.',
     l: 'Requires disciplined tool design and evaluation. Fully deterministic categories may still be better served by plain rules.' },
@@ -3428,7 +3397,7 @@ const QA_DATA = [
     t: 'Tools are declared with names, descriptions and JSON schemas. The model returns a structured proposal {tool, arguments}. The application validates and authorizes the proposal, executes it through the executor, sanitizes the result and returns it to the model as an observation.',
     e: '{ "tool": "getPaymentStatus", "arguments": { "accountToken": "ACC_TOKEN_001", "amount": 15000 } }',
     i: 'Spring AI tool definitions with internal execution disabled for direct calls; ActionPolicyGate + ToolExecutor perform execution.',
-    l: 'Models can propose malformed or inappropriate calls — which is exactly why the gate exists.' },
+    l: 'Models can propose malformed or inappropriate calls, which is exactly why the gate exists.' },
   { q: 'How does the Action Policy Gate enforce authorization?',
     s: 'Plain code checks every proposed action before anything runs.',
     t: 'Five deterministic checks: tool is registered and exposed to the agent; arguments match the typed schema; scoped identifiers belong to the interaction’s customer; tool is read-only; budget remains. Any failure rejects the call, which is audited, and the executor is never invoked.',
@@ -3436,7 +3405,7 @@ const QA_DATA = [
     i: 'A Java policy component with no LLM dependency, unit-tested exhaustively; decisions emitted as audit events with correlation IDs.',
     l: 'Only as good as the scope model and the tool catalogue; both need governance.' },
   { q: 'How is customer scope established?',
-    s: 'From the Siebel interaction itself — never from the model or the email text.',
+    s: 'From the Siebel interaction itself, never from the model or the email text.',
     t: 'When an interaction is claimed, the backend resolves the verified customer linked to it and derives the set of permitted account and card tokens. That scope is stored in the execution context and used by the gate for every call.',
     e: 'INT-1001 → CUST_TOKEN_001 → accounts [ACC_TOKEN_001], cards [CARD_TOKEN_001]. Any other token is out of scope.',
     i: 'Scope resolver in the interaction processing service, cached per interaction, immutable for the run.',
@@ -3466,9 +3435,9 @@ const QA_DATA = [
     i: 'Ingestion pipeline with approval workflow; keyword search for PoC, optional vector search later.',
     l: 'Quality depends on document hygiene and versioning; stale documents produce stale answers.' },
   { q: 'Why should financial calculations remain deterministic?',
-    s: 'Money and eligibility must be exactly right every time — models are not calculators.',
+    s: 'Money and eligibility must be exactly right every time; models are not calculators.',
     t: 'LLMs can make arithmetic or threshold errors and are non-deterministic. Business rules implemented in code are testable, versioned and auditable. The model may explain results but never computes them.',
-    e: 'Eligible spend = ₹2,15,000 − ₹25,000 = ₹1,90,000; shortfall vs ₹2,00,000 threshold = ₹10,000 — computed by evaluateFeeWaiverRule.',
+    e: 'Eligible spend = ₹2,15,000 − ₹25,000 = ₹1,90,000; shortfall vs ₹2,00,000 threshold = ₹10,000, computed by evaluateFeeWaiverRule.',
     i: 'Rule components invoked by the orchestrator; results stored as evidence and referenced by response claims.',
     l: 'Rules must be kept aligned with policy documents; ownership needs to be clear.' },
   { q: 'How is evidence sufficiency determined?',
@@ -3522,7 +3491,7 @@ const QA_DATA = [
   { q: 'How do parallel workers scale?',
     s: 'Add more workers; each independently takes the next free interaction.',
     t: 'Workers are stateless apart from checkpointed state, so horizontal scaling is safe. Throughput is bounded by the slower of worker capacity and downstream API/LLM capacity; rate limiting and bulkheads protect enterprise systems.',
-    e: 'Throughput ≈ min(workers × 60 / avg seconds, API calls per minute ÷ calls per interaction) — illustrative model.',
+    e: 'Throughput ≈ min(workers × 60 / avg seconds, API calls per minute ÷ calls per interaction), illustrative model.',
     i: 'Multiple instances of the same Spring Boot service; optional Kubernetes later.',
     l: 'Real capacity must be measured in a pilot; LLM quotas and enterprise API limits are usually the bottleneck.' },
   { q: 'Why begin with a modular monolith?',
