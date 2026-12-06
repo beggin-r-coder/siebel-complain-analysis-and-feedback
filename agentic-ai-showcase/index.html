@@ -1,0 +1,104 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="Agentic AI — Intelligent Enterprise Enquiry Processing. Architecture proposal, simulated demonstration with synthetic data.">
+<title>Agentic AI — Intelligent Enterprise Enquiry Processing</title>
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<canvas id="ambient" aria-hidden="true"></canvas>
+
+<div id="viewport"><main id="stage" aria-live="polite"></main></div>
+
+<div class="sim-label" role="note">Architecture Proposal · Simulated Demonstration · Synthetic Data</div>
+
+<header class="topbar" id="topbar">
+  <div class="brand">
+    <svg class="brand-mark" viewBox="0 0 24 24" fill="none" stroke="#38BDF8" stroke-width="1.6" aria-hidden="true"><circle cx="12" cy="12" r="3.2"/><circle cx="12" cy="12" r="8" stroke-opacity=".5"/><circle cx="12" cy="4" r="1.4" fill="#A78BFA" stroke="none"/><circle cx="19" cy="15" r="1.4" fill="#34D399" stroke="none"/><circle cx="5" cy="15" r="1.4" fill="#38BDF8" stroke="none"/></svg>
+    <span>AGENTIC AI</span>
+  </div>
+  <div class="scene-title" id="sceneTitle"></div>
+  <div class="mode-switch" role="tablist" aria-label="Presentation mode">
+    <button id="modePresent" class="active" title="Cinematic guided walkthrough of all 18 scenes">Presentation</button>
+    <button id="modeCompact" title="Five-minute path: 8 key scenes">Compact Path</button>
+    <button id="modeDemo" title="Jump to the live investigation command center">Live Demo</button>
+  </div>
+  <button class="ctl" id="btnQA" title="Technical Q&amp;A (Q)" aria-label="Technical Q&amp;A">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .8-1 1.5v.7"/><circle cx="12" cy="17" r=".6" fill="currentColor"/></svg>
+  </button>
+  <button class="ctl" id="btnMenu" title="Scene menu (M)" aria-label="Scene menu">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="4" y="4" width="6" height="6" rx="1.5"/><rect x="14" y="4" width="6" height="6" rx="1.5"/><rect x="4" y="14" width="6" height="6" rx="1.5"/><rect x="14" y="14" width="6" height="6" rx="1.5"/></svg>
+  </button>
+</header>
+
+<nav class="controls" id="controls" aria-label="Presentation controls">
+  <button class="ctl" id="btnRestart" title="Restart presentation" aria-label="Restart presentation">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 12a8 8 0 1 0 2.4-5.7"/><path d="M4 4v4h4"/></svg>
+  </button>
+  <button class="ctl" id="btnPrev" title="Previous scene (←)" aria-label="Previous scene">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M15 5l-7 7 7 7"/></svg>
+  </button>
+  <button class="ctl" id="btnPause" title="Pause / resume animations (P)" aria-label="Pause or resume">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 5v14M15 5v14"/></svg>
+  </button>
+  <button class="ctl" id="btnNext" title="Next scene (→ / Space)" aria-label="Next scene">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 5l7 7-7 7"/></svg>
+  </button>
+  <div class="progress-wrap">
+    <div class="progress" id="progress"></div>
+    <div class="scene-num" id="sceneNum">01 / 18</div>
+  </div>
+  <div class="ctl-sep"></div>
+  <button class="ctl" id="btnAuto" title="Autoplay (A)" aria-label="Autoplay">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="9"/><path d="M10 8.5v7l5.5-3.5z" fill="currentColor"/></svg>
+  </button>
+  <select class="speed-sel" id="speedSel" title="Global animation speed" aria-label="Animation speed">
+    <option value="0.5">0.5×</option>
+    <option value="0.75">0.75×</option>
+    <option value="1" selected>1×</option>
+    <option value="1.5">1.5×</option>
+    <option value="2">2×</option>
+  </select>
+  <button class="ctl" id="btnNotes" title="Presenter notes (N)" aria-label="Presenter notes">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M6 3h9l4 4v14H6z"/><path d="M9 11h7M9 15h7M9 7h4"/></svg>
+  </button>
+  <button class="ctl" id="btnFull" title="Fullscreen (F)" aria-label="Fullscreen">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg>
+  </button>
+  <button class="ctl danger" id="btnPanic" title="Panic reset: clean initial state (Shift+R)" aria-label="Panic reset">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 3v9"/><path d="M6.3 6.3a8 8 0 1 0 11.4 0"/></svg>
+  </button>
+</nav>
+
+<aside class="notes-panel" id="notesPanel" aria-label="Presenter notes"></aside>
+
+<div class="overlay" id="menuOverlay" role="dialog" aria-modal="true" aria-label="Scene menu">
+  <div class="dialog">
+    <div class="dialog-head"><h3>Scenes</h3><span class="tag-sim">Jump instantly · no replay needed</span><button class="x-btn" data-close aria-label="Close">×</button></div>
+    <div class="dialog-body">
+      <div class="menu-grid" id="menuGrid"></div>
+      <div class="kbd-list">
+        <span><kbd>←</kbd> <kbd>→</kbd> navigate</span><span><kbd>Space</kbd> next</span><span><kbd>F</kbd> fullscreen</span><span><kbd>N</kbd> presenter notes</span>
+        <span><kbd>Q</kbd> technical Q&amp;A</span><span><kbd>M</kbd> scene menu</span><span><kbd>A</kbd> autoplay</span><span><kbd>P</kbd> pause / resume</span>
+        <span><kbd>Esc</kbd> close / exit</span><span><kbd>Home</kbd> first scene</span><span><kbd>D</kbd> live demo</span><span><kbd>Shift</kbd>+<kbd>R</kbd> panic reset</span>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="overlay" id="qaOverlay" role="dialog" aria-modal="true" aria-label="Technical Q&amp;A">
+  <div class="dialog" style="height: calc(100vh - 60px)">
+    <div class="dialog-head"><h3>Technical Q&amp;A · Reference</h3><span class="tag-sim">Proposal context</span><button class="x-btn" data-close aria-label="Close">×</button></div>
+    <div class="qa-layout">
+      <div class="qa-list"><input class="qa-search" id="qaSearch" type="search" placeholder="Search questions…" aria-label="Search questions"><div id="qaList" style="margin-top:8px"></div></div>
+      <div class="qa-detail" id="qaDetail"></div>
+    </div>
+  </div>
+</div>
+
+<noscript><div style="position:fixed;inset:0;display:grid;place-items:center;color:#F1F5F9;font-family:sans-serif">This presentation requires JavaScript.</div></noscript>
+<script src="app.js"></script>
+</body>
+</html>
