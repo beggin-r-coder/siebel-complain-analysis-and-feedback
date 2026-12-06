@@ -970,8 +970,26 @@ const Presenter = {
     this.show(start, 1, true);
   },
   fit() {
-    const k = Math.min(window.innerWidth / 1600, window.innerHeight / 900);
-    document.documentElement.style.setProperty('--stage-scale', String(k));
+    // Responsive stage: a virtual canvas whose aspect follows the window (≈4:3 … 21:9),
+    // scaled to fit. Narrow or portrait windows switch to a native-size, scrolling flow layout.
+    const vw = window.innerWidth, vh = window.innerHeight, a = vw / Math.max(1, vh);
+    const narrow = vw < 900 || a < 0.95;
+    const root = document.documentElement;
+    if (narrow !== document.body.classList.contains('narrow')) {
+      document.body.classList.toggle('narrow', narrow);
+      if (this.current && this.scope) this.show(this.idx, 0);   // re-render so diagrams measure the new layout
+    }
+    if (narrow) {
+      root.style.setProperty('--stage-scale', '1');
+      root.style.removeProperty('--stage-w'); root.style.removeProperty('--stage-h');
+      return;
+    }
+    let W = 1600, H = 900;
+    if (a < 16 / 9) H = Math.round(Math.min(1600 / a, 1200));
+    else W = Math.round(Math.min(900 * a, 2100));
+    root.style.setProperty('--stage-w', W + 'px');
+    root.style.setProperty('--stage-h', H + 'px');
+    root.style.setProperty('--stage-scale', String(Math.min(vw / W, vh / H)));
   },
   path() { return this.mode === 'compact' ? COMPACT_PATH.map(id => SCENES.findIndex(s => s.id === id)) : SCENES.map((_, i) => i); },
   next() {
@@ -1004,10 +1022,12 @@ const Presenter = {
     const sec = h('section', { class: 'scene', 'data-scene': def.id, 'aria-label': def.title });
     this.current = sec;
     this.stage.appendChild(sec);
+    if (document.body.classList.contains('narrow')) $('#viewport').scrollTop = 0;
     const scope = this.scope = new Scope(def.id);
     const ms = Clock.reduced ? 200 : 560 / Clock.speed;
     if (old) {
       const oa = old.animate([{ opacity: 1, transform: 'none', filter: 'blur(0)' }, { opacity: 0, transform: Clock.reduced || dir === 0 ? 'none' : `translateX(${-dir * 60}px) scale(.985)`, filter: Clock.reduced ? 'blur(0)' : 'blur(6px)' }], { duration: ms * .8, easing: 'cubic-bezier(.4,0,.2,1)', fill: 'forwards' });
+      old.classList.add('leaving');
       oa.onfinish = () => old.remove();
       setTimeout(() => { if (old.isConnected) old.remove(); }, ms + 400);
     }
@@ -2604,9 +2624,11 @@ defineScene({
     const sm = buildStateMachine();
     root.appendChild(h('div', { class: 'card sm-wrap rv', style: { padding: '6px 10px' } }, sm.svg));
     const grid = h('div', { class: 'mem-grid' });
-    const cards = h('div', { class: 'scroll', style: { flex: 1 } });
+    const cards = h('div');
     const answers = h('div');
-    const col1 = h('div', { class: 'card panel rv' }, [h('div', { class: 'card-title' }, [iconSvg('memory', 16), 'Runtime memory · evidence']), cards, h('div', { class: 'mini-label', text: 'Completed enquiry answers' }), answers]);
+    const ansLabel = h('div', { class: 'mini-label', text: 'Completed enquiry answers', style: { display: 'none' } });
+    const memScroll = h('div', { class: 'scroll', style: { flex: '1 1 0', minHeight: '0' } }, [cards, ansLabel, answers]);
+    const col1 = h('div', { class: 'card panel rv' }, [h('div', { class: 'card-title' }, [iconSvg('memory', 16), 'Runtime memory · evidence']), memScroll]);
     const jsonWrap = h('div', { class: 'scroll', style: { flex: 1 } });
     const col2 = h('div', { class: 'card panel rv' }, [h('div', { class: 'panel-head' }, [h('div', { class: 'card-title', text: 'Investigation object (live)' }), h('span', { class: 'badge ai plain', text: 'JSON' })]), jsonWrap]);
     const w1 = h('div', { class: 'worker-box' }, [iconSvg('server', 22), h('div', null, [h('div', { class: 'wid', text: 'Worker W-01' }), h('div', { class: 'small muted', text: 'idle' })])]);
@@ -2627,7 +2649,7 @@ defineScene({
       PersistentStateManager.clear();
       plan = AgentOrchestrator.plan(SCENARIOS.C); cpSeq = 0; worker = 'W-01'; crashed = false;
       obj = { interactionId: 'INT-1003', state: 'OPEN', worker: null, lease: null, checkpoint: 0, intents: [], evidence: [], answers: [], budget: { used: 0, max: plan.budget.max }, emailRequestId: null, serviceRequests: [] };
-      clear(cards); clear(answers); clear(cpInfo); sm.set('OPEN'); renderObj();
+      clear(cards); clear(answers); clear(cpInfo); ansLabel.style.display = 'none'; sm.set('OPEN'); renderObj();
       wSet(w1, 'idle'); wSet(w2, 'waiting for expired leases'); w2.style.opacity = '.35';
       player = new Player(scope, plan.events, apply, { onDone: () => cpLog('✓ Interaction completed by ' + worker, '#34D399') });
     }
@@ -2645,10 +2667,10 @@ defineScene({
         const m = ev.memoryAdd;
         obj.evidence.push({ ref: m.ref, key: m.key, tool: m.tool, summary: m.summary, retrievedAt: 't+' + m.retrievedAt + 'ms', freshness: m.freshness });
         cards.appendChild(h('div', { class: 'mem-card' }, [h('div', { class: 'mh' }, [h('b', { text: `${m.ref} · ${m.tool}` }), h('span', { class: 'badge ok plain', text: m.freshness })]), h('div', { class: 'mr', text: m.summary }), h('div', { class: 'mr', text: `evidence ref ${m.ref} · retrieved t+${m.retrievedAt} ms` })]));
-        cards.scrollTop = cards.scrollHeight; cp = true;
+        memScroll.scrollTop = memScroll.scrollHeight; cp = true;
       }
       if (ev.reuse) cards.appendChild(h('div', { class: 'mem-card', style: { borderStyle: 'dashed' } }, [h('div', { class: 'mh' }, [h('b', { text: ev.reuse + ' reused' }), h('span', { class: 'badge info plain', text: 'NO NEW CALL' })]), h('div', { class: 'mr', text: ev.msg })]));
-      if (ev.answerAdd) { obj.answers.push({ intent: ev.answerAdd.intent, status: 'ANSWERED', evidenceRefs: ev.answerAdd.evidenceRefs }); answers.appendChild(h('div', { class: 'answer-card' }, [h('b', { text: ev.answerAdd.intent + ' · ' + ev.answerAdd.evidenceRefs.join(', ') }), h('div', { text: ev.answerAdd.text })])); cp = true; }
+      if (ev.answerAdd) { obj.answers.push({ intent: ev.answerAdd.intent, status: 'ANSWERED', evidenceRefs: ev.answerAdd.evidenceRefs }); answers.appendChild(h('div', { class: 'answer-card' }, [h('b', { text: ev.answerAdd.intent + ' · ' + ev.answerAdd.evidenceRefs.join(', ') }), h('div', { text: ev.answerAdd.text })])); ansLabel.style.display = ''; memScroll.scrollTop = memScroll.scrollHeight; cp = true; }
       if (ev.data && ev.data.outbox) obj.emailRequestId = ev.data.outbox.requestId;
       if (ev.sr) { obj.serviceRequests.push(ev.sr.srNumber); cp = true; }
       if (ev.done) obj.lease = 'released';

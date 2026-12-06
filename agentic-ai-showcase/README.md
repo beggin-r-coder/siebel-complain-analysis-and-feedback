@@ -19,7 +19,9 @@ No installation, build step, server or network connection is needed.
 | `presentation.html` | A single self-contained file with the CSS and JS inlined. Use it for e-mail, USB or kiosk sharing. |
 
 - **Browsers:** current Chrome or Edge.
-- **Resolutions:** tuned for 1920×1080 and 1366×768. The 1600×900 stage scales to fit any window.
+- **Responsive layout:**
+  - **Desktop and landscape windows:** the slide canvas adapts its shape to the window (from about 4:3 to 21:9) and scales to fit, so there is no letterboxing. Tuned for 1920×1080 and 1366×768.
+  - **Phones, portrait tablets and windows under 900 px wide:** each scene becomes a native-size, vertically scrolling page with single-column panels. Wide diagrams scroll sideways at a readable size.
 - **Fonts:** system fonts only, so no web fonts are downloaded.
 
 ## Controls

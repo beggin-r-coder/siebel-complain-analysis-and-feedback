@@ -39,7 +39,7 @@ button, input, select, textarea { font-family: inherit; }
 
 /* ---------- Stage (virtual 1600x900, scaled to viewport) ---------- */
 #viewport { position: fixed; inset: 0; z-index: 1; overflow: hidden; }
-#stage { position: absolute; left: 50%; top: 50%; width: 1600px; height: 900px; transform-origin: 50% 50%; transform: translate(-50%, -50%) scale(var(--stage-scale, 1)); }
+#stage { position: absolute; left: 50%; top: 50%; width: var(--stage-w, 1600px); height: var(--stage-h, 900px); transform-origin: 50% 50%; transform: translate(-50%, -50%) scale(var(--stage-scale, 1)); }
 .scene { position: absolute; inset: 0; padding: 74px 52px 86px; display: flex; flex-direction: column; will-change: transform, opacity; }
 .scene.hidden { display: none; }
 
@@ -761,3 +761,82 @@ body.reduced .rv, body.reduced .rv-scale { filter: none !important; transform: n
 /* Grid rows must never exceed their track */
 .s3-grid, .arch-layout, .sec-grid, .eng-grid, .demo-grid, .tc-grid, .rag-grid, .mem-grid, .val-grid, .dl-grid, .sc-grid, .sc-main, .shadow-grid { grid-template-rows: minmax(0, 1fr); }
 .s2-node { width: 176px; }
+
+/* Grid/flex children may never be widened by unbreakable content (long logs, JSON) */
+.scene [class*="grid"] > *, .scene .panel, .scene .card { min-width: 0; }
+.mem-grid { grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr) minmax(0, 430px); }
+.mini-log div { overflow-wrap: anywhere; }
+.json { overflow-wrap: anywhere; }
+
+/* ======================================================================
+   NARROW / PORTRAIT FLOW LAYOUT (phones, tablets in portrait, small windows)
+   The stage stops scaling; each scene becomes a native-size, vertically
+   scrolling page and every multi-column grid collapses to one column.
+   ====================================================================== */
+body.narrow #viewport { overflow-x: hidden; overflow-y: auto; -webkit-overflow-scrolling: touch; }
+body.narrow #stage { position: relative; left: auto; top: auto; width: 100%; height: auto; min-height: 100%; transform: none; }
+body.narrow .scene { position: relative; inset: auto; min-height: 100vh; padding: 62px 14px 124px; }
+body.narrow .scene.leaving { position: absolute; top: 0; left: 0; right: 0; }
+body.narrow .scene-head { flex-direction: column; align-items: flex-start; gap: 12px; margin-bottom: 16px; }
+body.narrow .scene-head > .rv { flex-shrink: 1 !important; max-width: 100%; }
+body.narrow .h-title { font-size: clamp(26px, 7.4vw, 40px); line-height: 1.12; }
+body.narrow .h-sub { font-size: 14px; }
+
+body.narrow .s3-grid, body.narrow .s3-loop-wrap, body.narrow .arch-layout, body.narrow .stack-grid,
+body.narrow .sec-grid, body.narrow .eng-grid, body.narrow .demo-grid, body.narrow .tc-grid,
+body.narrow .rag-grid, body.narrow .mem-grid, body.narrow .val-grid, body.narrow .dl-grid,
+body.narrow .sc-grid, body.narrow .sc-main, body.narrow .shadow-grid, body.narrow .trace-card,
+body.narrow .three-lanes, body.narrow .concepts, body.narrow .princ, body.narrow .cmp-grid,
+body.narrow .scene [style*="grid-template-columns"] {
+  grid-template-columns: minmax(0, 1fr) !important; grid-template-rows: auto !important; flex: none !important; height: auto !important;
+}
+body.narrow .s2-challenges, body.narrow .road, body.narrow .memtype { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; }
+body.narrow .obs-grid { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; grid-template-rows: auto !important; flex: none; }
+body.narrow .obs-grid > * { grid-column: 1 / -1; }
+body.narrow .obs-grid [style*="repeat(8"] { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; }
+body.narrow .workers { grid-template-columns: minmax(0, 1fr) !important; }
+
+/* Everything that stretched to fill a fixed-height stage now sizes to content */
+body.narrow .scene .card, body.narrow .scene .panel { min-height: 0; height: auto !important; max-height: none !important; }
+body.narrow .scene .scroll, body.narrow .scene .console, body.narrow .scene .mini-log, body.narrow .scene .json {
+  flex: none !important; max-height: 380px !important; min-height: 0;
+}
+body.narrow .scene .console { height: 380px; }
+body.narrow .scene [style*="flex: 1"] { flex: none !important; }
+body.narrow .scene svg { max-width: 100%; }
+body.narrow .scene .card > svg, body.narrow .scene [class*="-wrap"] > svg, body.narrow .scene [class*="-viz"] > svg,
+body.narrow .scene [class*="-flow"] > svg, body.narrow .scene [class*="-sys"] > svg, body.narrow .scene [class*="-center"] > svg,
+body.narrow .scene [class*="-loop"] > svg { width: 100% !important; height: auto !important; }
+
+/* Chrome on small screens */
+body.narrow .controls { left: 8px; right: 8px; transform: none; justify-content: space-between; gap: 2px; padding: 6px; }
+body.narrow .controls .speed, body.narrow #speedSel, body.narrow #btnNotes, body.narrow #btnRestart { display: none; }
+body.narrow .sim-label { font-size: 9.5px; padding: 4px 10px; bottom: 6px; max-width: calc(100vw - 24px); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+body.narrow.idle .topbar, body.narrow.idle .controls { opacity: 1; }
+body.narrow .topbar { background: rgba(5, 9, 20, .94); border-bottom: 1px solid var(--border); }
+
+/* Fixed-geometry diagrams: keep a legible size and scroll sideways on phones */
+body.narrow .tc-flow, body.narrow .arch-svg-wrap, body.narrow .s2-flow { overflow-x: auto; overflow-y: hidden; }
+body.narrow .tc-flow > svg { width: 1118px !important; height: 520px !important; }
+body.narrow .arch-svg-wrap > svg { width: auto !important; min-width: 940px; height: auto !important; }
+body.narrow .s2-flow { justify-content: flex-start; }
+
+/* Text rows wrap instead of overflowing */
+body.narrow .keywords { gap: 10px 18px; flex-wrap: wrap; letter-spacing: .18em; font-size: 12px; }
+body.narrow .close-title { font-size: clamp(32px, 10vw, 70px); min-height: 0; }
+body.narrow .summary-strip { flex-wrap: wrap; justify-content: center; row-gap: 10px; }
+body.narrow .ss-node { white-space: normal; }
+body.narrow .scene .chip, body.narrow .scene .tag-sim { white-space: normal; max-width: 100%; }
+
+/* Compact top bar */
+body.narrow .topbar { gap: 6px; padding: 0 8px; }
+body.narrow .mode-switch button { padding: 5px 7px; font-size: 11px; }
+body.narrow .dl-sys, body.narrow .eng-viz { overflow-x: auto; overflow-y: hidden; }
+body.narrow .dl-sys > svg { min-width: 760px; }
+body.narrow .eng-viz > svg { min-width: 620px; }
+body.narrow .obs-grid .card > svg { height: 230px !important; }
+body.narrow .sm-wrap { overflow-x: auto; }
+body.narrow .sm-wrap > svg { min-width: 900px; }
+.dialog-head .tag-sim { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.dialog-head .x-btn { flex-shrink: 0; }
+@media (max-width: 520px) { .dialog-head .tag-sim { display: none; } }
