@@ -1143,7 +1143,7 @@ const Anim = {
   reveal(root, scope, startDelay = 0) {
     const els = $$('.rv, .rv-scale', root);
     els.forEach((el, i) => { if (!el.style.getPropertyValue('--i')) el.style.setProperty('--i', String(el.dataset.i !== undefined ? el.dataset.i : i)); });
-    return scope.wait(startDelay).then(() => { els.forEach(el => el.classList.add('in')); });
+    return scope.wait(startDelay).then(() => { els.forEach(el => el.classList.add('in')); }, e => { if (!isCancel(e)) throw e; });
   },
   /** Prepare an SVG path for stroke drawing. */
   prepDraw(path) { const len = path.getTotalLength(); path.style.strokeDasharray = len + ' ' + len; path.style.strokeDashoffset = len; return len; },
