@@ -840,3 +840,81 @@ body.narrow .sm-wrap > svg { min-width: 900px; }
 .dialog-head .tag-sim { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .dialog-head .x-btn { flex-shrink: 0; }
 @media (max-width: 520px) { .dialog-head .tag-sim { display: none; } }
+
+/* ======================================================================
+   MOTION FX — pointer spotlight, beam borders, ripples, title shine,
+   scene-change light sweep, flowing highlighted edges.
+   All disabled under reduced motion; all pause with body.paused.
+   ====================================================================== */
+@property --fx-ang { syntax: '<angle>'; inherits: false; initial-value: 0deg; }
+
+/* Pointer spotlight on cards (fine pointers only; set by FX in app.js) */
+.card.fx-hot, .tc-box.fx-hot, .fnode.fx-hot, .kpi.fx-hot {
+  background-image: radial-gradient(380px circle at var(--mx, 50%) var(--my, 50%), rgba(56, 189, 248, .11), rgba(167, 139, 250, .05) 30%, transparent 55%);
+}
+
+/* Light beam travelling around primary buttons */
+.btn { position: relative; overflow: hidden; }
+.btn.primary::before {
+  content: ""; position: absolute; inset: 0; border-radius: inherit; padding: 1.5px; pointer-events: none;
+  background: conic-gradient(from var(--fx-ang), transparent 0deg 240deg, rgba(56, 189, 248, .25) 280deg, #7DD3FC 330deg, #FFFFFF 350deg, transparent 360deg);
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor; mask-composite: exclude;
+  animation: fxBeam calc(3.2s / var(--spd)) linear infinite;
+}
+@keyframes fxBeam { to { --fx-ang: 360deg; } }
+
+/* Click ripple */
+.fx-ripple { position: absolute; border-radius: 50%; pointer-events: none; transform: translate(-50%, -50%) scale(0);
+  background: radial-gradient(circle, rgba(255, 255, 255, .32), rgba(56, 189, 248, .16) 40%, transparent 70%); animation: fxRipple .65s ease-out forwards; }
+@keyframes fxRipple { to { transform: translate(-50%, -50%) scale(1); opacity: 0; } }
+
+/* Scene title light sweep (once per scene) */
+.h-title.fx-shine {
+  background: linear-gradient(100deg, var(--text-primary) 0 40%, #FFFFFF 46%, #7DD3FC 50%, #C4B5FD 52%, #FFFFFF 55%, var(--text-primary) 60% 100%);
+  background-size: 320% 100%; background-position: 100% 0; -webkit-background-clip: text; background-clip: text; color: transparent;
+  animation: fxShine calc(1.7s / var(--spd)) cubic-bezier(.45, 0, .2, 1) calc(.55s / var(--spd)) both;
+}
+@keyframes fxShine { from { background-position: 100% 0; } to { background-position: 0 0; } }
+
+/* Opening title sheen */
+.title-xl.fx-sheen {
+  background: linear-gradient(110deg, transparent 38%, rgba(255, 255, 255, .95) 48%, rgba(125, 211, 252, .9) 51%, transparent 60%) no-repeat, linear-gradient(180deg, #FFFFFF 10%, #A5D8F5 100%);
+  background-size: 260% 100%, 100% 100%; -webkit-background-clip: text; background-clip: text;
+  animation: fxSheen calc(5s / var(--spd)) ease-in-out infinite;
+}
+@keyframes fxSheen { 0% { background-position: 130% 0, 0 0; } 45%, 100% { background-position: -30% 0, 0 0; } }
+
+/* Scene-change light sweep */
+.fx-sweep { position: fixed; top: 0; bottom: 0; left: 0; width: 26vw; z-index: 5; pointer-events: none; opacity: 0; mix-blend-mode: screen;
+  background: linear-gradient(90deg, transparent, rgba(56, 189, 248, .07) 35%, rgba(167, 139, 250, .14) 49%, rgba(224, 242, 254, .35) 50%, rgba(167, 139, 250, .14) 51%, rgba(56, 189, 248, .07) 65%, transparent); }
+
+/* Highlighted connections show data flowing */
+.edge.hl.cyan, .edge.hl.violet, .edge.hl.green { stroke-dasharray: 14 6; animation: fxFlow20 calc(.9s / var(--spd)) linear infinite; }
+.edge.hl.amber { animation: fxFlow11 calc(.8s / var(--spd)) linear infinite; }
+.edge.hl.red { animation: fxFlow8 calc(.7s / var(--spd)) linear infinite; }
+@keyframes fxFlow20 { to { stroke-dashoffset: -40; } }
+@keyframes fxFlow11 { to { stroke-dashoffset: -22; } }
+@keyframes fxFlow8 { to { stroke-dashoffset: -24; } }
+
+/* Opening: orb tilts with the pointer; sparks orbit the rings */
+.core-wrap { transition: transform .5s cubic-bezier(.2, .7, .1, 1); transform-style: preserve-3d; will-change: transform; }
+.fx-spark { filter: drop-shadow(0 0 6px #7DD3FC) drop-shadow(0 0 12px rgba(56, 189, 248, .8)); }
+.fx-spark.v { filter: drop-shadow(0 0 6px #C4B5FD) drop-shadow(0 0 12px rgba(167, 139, 250, .8)); }
+
+/* Live progress segment shimmer */
+.progress i.cur { background: linear-gradient(90deg, var(--primary), #E0F2FE, var(--primary)); background-size: 200% 100%; animation: fxBar calc(1.6s / var(--spd)) linear infinite; }
+@keyframes fxBar { to { background-position: -200% 0; } }
+
+@media (prefers-reduced-motion: reduce) {
+  .btn.primary::before, .fx-ripple, .h-title.fx-shine, .title-xl.fx-sheen, .edge.hl, .progress i.cur { animation: none !important; }
+  .h-title.fx-shine { color: var(--text-primary); background: none; }
+  .fx-sweep { display: none; }
+}
+body.reduced .btn.primary::before, body.reduced .fx-ripple, body.reduced .h-title.fx-shine, body.reduced .title-xl.fx-sheen, body.reduced .edge.hl, body.reduced .progress i.cur { animation: none !important; }
+body.reduced .h-title.fx-shine { color: var(--text-primary); background: none; }
+body.reduced .fx-sweep { display: none; }
+
+/* Phone: keep the opening title on whole words and the orbit inside the screen */
+body.narrow .title-xl { font-size: clamp(34px, 10.5vw, 104px); letter-spacing: .14em; padding-left: .14em; }
+body.narrow .core-wrap { max-width: 100%; overflow: visible; }
+body.narrow .core-wrap > svg { max-width: calc(100vw - 24px); height: auto; }

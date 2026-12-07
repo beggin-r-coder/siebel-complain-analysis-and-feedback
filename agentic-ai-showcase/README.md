@@ -119,6 +119,16 @@ A custom enquiry box classifies free text against the same synthetic intents. Th
 - The page shows decision summaries and evidence references. It never shows invented model chain-of-thought.
 - `prefers-reduced-motion` is respected: animations are replaced with instant state changes.
 
+### Motion effects
+
+All effects are pure CSS or canvas, stop with `P` (pause), and switch off under reduced motion.
+
+- **Opening:** sparks orbit the agent core, the core tilts in 3D with the pointer, and a sheen runs across the title.
+- **Background:** drifting aurora light, pointer depth parallax on the network, and occasional pulse ripples.
+- **Scene changes:** a light band sweeps across the screen and the scene title shines.
+- **Interaction:** cards and diagram nodes carry a pointer-following spotlight, buttons ripple on click, and primary buttons have a travelling beam border.
+- **Diagrams:** highlighted connections flow in the direction of travel, and the current progress segment shimmers.
+
 ## Rebuilding `presentation.html`
 
 After editing the source files, regenerate the single-file version:

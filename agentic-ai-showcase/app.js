@@ -322,7 +322,8 @@ const COLORS = { cyan: '#38BDF8', violet: '#A78BFA', green: '#34D399', amber: '#
    6. AMBIENT CANVAS — subtle enterprise node network
    ====================================================================== */
 const Ambient = {
-  canvas: null, ctx: null, nodes: [], packets: [], w: 0, h: 0, intensity: 0.55, target: 0.55, dpr: 1,
+  canvas: null, ctx: null, nodes: [], packets: [], ripples: [], w: 0, h: 0, intensity: 0.55, target: 0.55, dpr: 1,
+  t: 0, mx: 0, my: 0, tmx: 0, tmy: 0, nextRipple: 2400,
   init() {
     this.canvas = $('#ambient'); this.ctx = this.canvas.getContext('2d');
     this.resize(); window.addEventListener('resize', () => this.resize());
@@ -330,6 +331,8 @@ const Ambient = {
     const count = Clock.reduced ? 26 : 46;
     this.nodes = Array.from({ length: count }, () => ({ x: rnd(), y: rnd(), vx: (rnd() - .5) * 0.000012, vy: (rnd() - .5) * 0.000012, r: 1 + rnd() * 1.6 }));
     this.rnd = rnd;
+    // pointer parallax target (-.5 … .5)
+    if (!Clock.reduced) window.addEventListener('pointermove', e => { this.tmx = e.clientX / Math.max(1, this.w) - .5; this.tmy = e.clientY / Math.max(1, this.h) - .5; }, { passive: true });
     Clock.frames.add({ fn: dt => this.tick(dt) });
   },
   resize() {
@@ -341,29 +344,54 @@ const Ambient = {
   setIntensity(v) { this.target = v; },
   tick(dt) {
     if (document.hidden) return;
+    const motion = !Clock.reduced;
     this.intensity += (this.target - this.intensity) * 0.04;
+    if (motion) { this.t += dt; this.mx += (this.tmx - this.mx) * 0.05; this.my += (this.tmy - this.my) * 0.05; }
     const { ctx, w, h } = this; const I = this.intensity;
     ctx.clearRect(0, 0, w, h);
     const g = ctx.createRadialGradient(w * .5, h * .45, 0, w * .5, h * .45, Math.max(w, h) * .7);
     g.addColorStop(0, 'rgba(14, 30, 58, 0.55)'); g.addColorStop(1, 'rgba(5, 9, 20, 0)');
     ctx.fillStyle = g; ctx.fillRect(0, 0, w, h);
+    // Aurora: three slow-drifting light pools that lean towards the pointer
+    const R = Math.max(w, h), T = this.t * 0.00006;
+    [[.22, .28, '56,189,248', .10, 0], [.78, .32, '167,139,250', .09, 2.1], [.55, .82, '45,212,191', .06, 4.2]].forEach(([x, y, rgb, a, ph]) => {
+      const cx = (x + Math.sin(T + ph) * .07 + this.mx * .05) * w, cy = (y + Math.cos(T * 1.3 + ph) * .06 + this.my * .05) * h;
+      const gr = ctx.createRadialGradient(cx, cy, 0, cx, cy, R * .38);
+      gr.addColorStop(0, `rgba(${rgb},${a * (0.4 + I)})`); gr.addColorStop(1, `rgba(${rgb},0)`);
+      ctx.fillStyle = gr; ctx.fillRect(0, 0, w, h);
+    });
     if (I < 0.02) return;
     const N = this.nodes, maxD = Math.min(w, h) * 0.2;
-    for (const n of N) { if (!Clock.reduced) { n.x += n.vx * dt; n.y += n.vy * dt; } if (n.x < 0 || n.x > 1) n.vx *= -1; if (n.y < 0 || n.y > 1) n.vy *= -1; }
+    for (const n of N) { if (motion) { n.x += n.vx * dt; n.y += n.vy * dt; } if (n.x < 0 || n.x > 1) n.vx *= -1; if (n.y < 0 || n.y > 1) n.vy *= -1; }
+    // depth parallax: larger (nearer) nodes move further with the pointer
+    const P = N.map(n => { const k = n.r * 9; return { n, x: n.x * w - this.mx * k, y: n.y * h - this.my * k }; });
     ctx.lineWidth = 1;
     const links = [];
-    for (let i = 0; i < N.length; i++) for (let j = i + 1; j < N.length; j++) {
-      const a = N[i], b = N[j]; const dx = (a.x - b.x) * w, dy = (a.y - b.y) * h; const d = Math.hypot(dx, dy);
-      if (d < maxD) { const al = (1 - d / maxD) * 0.16 * I; ctx.strokeStyle = `rgba(56,189,248,${al})`; ctx.beginPath(); ctx.moveTo(a.x * w, a.y * h); ctx.lineTo(b.x * w, b.y * h); ctx.stroke(); links.push([a, b]); }
+    for (let i = 0; i < P.length; i++) for (let j = i + 1; j < P.length; j++) {
+      const a = P[i], b = P[j]; const d = Math.hypot(a.x - b.x, a.y - b.y);
+      if (d < maxD) { const al = (1 - d / maxD) * 0.16 * I; ctx.strokeStyle = `rgba(56,189,248,${al})`; ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke(); links.push([a, b]); }
     }
-    for (const n of N) { ctx.fillStyle = `rgba(148,197,255,${0.5 * I})`; ctx.beginPath(); ctx.arc(n.x * w, n.y * h, n.r, 0, Math.PI * 2); ctx.fill(); }
-    if (!Clock.reduced && links.length && this.packets.length < 7 && this.rnd() < 0.03) {
+    for (const p of P) { ctx.fillStyle = `rgba(148,197,255,${0.5 * I})`; ctx.beginPath(); ctx.arc(p.x, p.y, p.n.r, 0, Math.PI * 2); ctx.fill(); }
+    // occasional pulse ripple from a node
+    if (motion) {
+      this.nextRipple -= dt;
+      if (this.nextRipple <= 0 && this.ripples.length < 3) { const p = P[Math.floor(this.rnd() * P.length)]; this.ripples.push({ n: p.n, t: 0, c: this.rnd() < .35 ? '167,139,250' : '56,189,248' }); this.nextRipple = 1800 + this.rnd() * 2600; }
+      this.ripples = this.ripples.filter(rp => {
+        rp.t += dt / 2200; if (rp.t >= 1) return false;
+        const p = P.find(q => q.n === rp.n); const e = 1 - Math.pow(1 - rp.t, 3);
+        ctx.strokeStyle = `rgba(${rp.c},${(1 - rp.t) * 0.45 * I})`; ctx.lineWidth = 1.2;
+        ctx.beginPath(); ctx.arc(p.x, p.y, 4 + e * 70, 0, Math.PI * 2); ctx.stroke();
+        return true;
+      });
+    }
+    if (motion && links.length && this.packets.length < 7 && this.rnd() < 0.03) {
       const [a, b] = links[Math.floor(this.rnd() * links.length)];
-      this.packets.push({ a, b, t: 0, c: this.rnd() < .25 ? '167,139,250' : '56,189,248' });
+      this.packets.push({ a: a.n, b: b.n, t: 0, c: this.rnd() < .25 ? '167,139,250' : '56,189,248' });
     }
+    const pos = n => { const k = n.r * 9; return [n.x * w - this.mx * k, n.y * h - this.my * k]; };
     this.packets = this.packets.filter(p => {
       p.t += dt / 1800; if (p.t >= 1) return false;
-      const x = lerp(p.a.x, p.b.x, p.t) * w, y = lerp(p.a.y, p.b.y, p.t) * h;
+      const [ax, ay] = pos(p.a), [bx, by] = pos(p.b); const x = lerp(ax, bx, p.t), y = lerp(ay, by, p.t);
       ctx.fillStyle = `rgba(${p.c},${0.85 * I})`; ctx.beginPath(); ctx.arc(x, y, 1.8, 0, Math.PI * 2); ctx.fill();
       ctx.fillStyle = `rgba(${p.c},${0.18 * I})`; ctx.beginPath(); ctx.arc(x, y, 5, 0, Math.PI * 2); ctx.fill();
       return true;
@@ -938,6 +966,57 @@ function toggleEl(label, onChange, cls) {
   return lab;
 }
 
+/* ======================================================================
+   MOTION FX — pointer spotlight, click ripples, title shine and the
+   scene-change light sweep. Global listeners only (no per-scene timers).
+   ====================================================================== */
+const FX = {
+  hot: null, sweep: null,
+  init() {
+    if (Clock.reduced) return;
+    this.sweep = h('div', { class: 'fx-sweep', 'aria-hidden': 'true' });
+    document.body.appendChild(this.sweep);
+    if (window.matchMedia && window.matchMedia('(pointer: fine)').matches) {
+      document.addEventListener('pointermove', e => this.spot(e), { passive: true });
+      document.addEventListener('pointerleave', () => this.setHot(null));
+    }
+    document.addEventListener('pointerdown', e => this.ripple(e), { passive: true });
+  },
+  setHot(el) {
+    if (el === this.hot) return;
+    if (this.hot) this.hot.classList.remove('fx-hot');
+    this.hot = el;
+    if (el) el.classList.add('fx-hot');
+  },
+  spot(e) {
+    const el = e.target && e.target.closest ? e.target.closest('.scene .card, .scene .tc-box, .scene .fnode, .scene .kpi') : null;
+    this.setHot(el);
+    if (!el) return;
+    const r = el.getBoundingClientRect();
+    el.style.setProperty('--mx', ((e.clientX - r.left) / r.width * 100).toFixed(1) + '%');
+    el.style.setProperty('--my', ((e.clientY - r.top) / r.height * 100).toFixed(1) + '%');
+  },
+  ripple(e) {
+    const b = e.target && e.target.closest ? e.target.closest('.btn') : null;
+    if (!b || b.disabled) return;
+    const r = b.getBoundingClientRect();
+    const d = Math.max(b.offsetWidth, b.offsetHeight) * 2.4;
+    const sp = h('span', { class: 'fx-ripple', style: { width: d + 'px', height: d + 'px', left: ((e.clientX - r.left) / r.width * 100) + '%', top: ((e.clientY - r.top) / r.height * 100) + '%' } });
+    b.appendChild(sp);
+    sp.addEventListener('animationend', () => sp.remove());
+  },
+  /** Called when a scene is shown: title sweep + full-screen light sweep in the travel direction. */
+  sceneEnter(sec, dir) {
+    if (Clock.reduced) return;
+    const t = sec.querySelector('.h-title');
+    if (t) { t.classList.add('fx-shine'); t.addEventListener('animationend', () => t.classList.remove('fx-shine'), { once: true }); }
+    if (!this.sweep || !dir) return;
+    const from = dir > 0 ? '-30vw' : '110vw', to = dir > 0 ? '110vw' : '-30vw';
+    this.sweep.animate([{ transform: `translateX(${from}) skewX(-12deg)`, opacity: 0 }, { opacity: 1, offset: .25 }, { opacity: 1, offset: .7 }, { transform: `translateX(${to}) skewX(-12deg)`, opacity: 0 }],
+      { duration: 820 / Clock.speed, easing: 'cubic-bezier(.45,0,.2,1)' });
+  }
+};
+
 const Presenter = {
   idx: 0, mode: 'full', scope: null, autoplay: false, autoScope: null, current: null, notesOpen: false, transitioning: false,
   init() {
@@ -1034,6 +1113,7 @@ const Presenter = {
     if (!first) sec.animate([{ opacity: 0, transform: Clock.reduced || dir === 0 ? 'none' : `translateX(${dir * 60}px) scale(1.01)`, filter: Clock.reduced ? 'blur(0)' : 'blur(8px)' }, { opacity: 1, transform: 'none', filter: 'blur(0)' }], { duration: ms, delay: ms * .25, easing: 'cubic-bezier(.16,1,.3,1)', fill: 'backwards' });
     Ambient.setIntensity(def.ambient !== undefined ? def.ambient : 0.45);
     try { def.render(sec, scope, { replay: () => this.replay(), go: id => this.goId(id) }); } catch (e) { console.error('Scene render failed', def.id, e); }
+    if (!first) FX.sceneEnter(sec, dir);
     this.updateChrome();
     this.renderNotes();
     history.replaceState(null, '', '#scene-' + (i + 1));
@@ -1208,6 +1288,18 @@ defineScene({
     root.classList.add('opening');
     const core = buildCore(320);
     const wrap = h('div', { class: 'core-wrap' }, core.svg);
+    // Glowing sparks riding three of the rings (they fade in with the rings)
+    [[150, 'spin-c', '#E0F2FE', ''], [122, 'spin-a', '#7DD3FC', ''], [96, 'spin-b', '#C4B5FD', ' v']].forEach(([r, cls, fill, v], i) => {
+      const g = s('g', { class: 'ring ' + cls, style: 'transform-origin:160px 160px' });
+      const a = i * 2.1;
+      g.appendChild(s('circle', { cx: 160 + Math.cos(a) * r, cy: 160 + Math.sin(a) * r, r: 3.2, fill, class: 'fx-spark' + v }));
+      core.svg.appendChild(g); core.rings.push(g);
+    });
+    // The orb tilts gently towards the pointer
+    if (!Clock.reduced) scope.listen(window, 'pointermove', e => {
+      const x = e.clientX / window.innerWidth - .5, y = e.clientY / window.innerHeight - .5;
+      wrap.style.transform = `perspective(900px) rotateY(${(x * 18).toFixed(2)}deg) rotateX(${(-y * 18).toFixed(2)}deg)`;
+    });
     const letters = 'AGENTIC AI'.split('').map(ch => h('span', { style: { display: 'inline-block', opacity: '0', transform: 'translateY(30px)', filter: 'blur(10px)' }, text: ch === ' ' ? ' ' : ch }));
     const title = h('h1', { class: 'title-xl' }, letters);
     const sub = h('p', { class: 'title-sub rv', text: 'Intelligent Enterprise Enquiry Processing' });
@@ -1223,6 +1315,7 @@ defineScene({
       letters.forEach(l => { l.style.transition = 'none'; l.style.opacity = '1'; l.style.transform = 'none'; l.style.filter = 'none'; });
       allRv.forEach(e => { e.style.transitionDelay = '0s'; e.classList.add('in'); });
       skip.style.display = 'none';
+      title.classList.add('fx-sheen');
     };
     skip.addEventListener('click', () => { scope.cancel(); finish(); });
     core.svg.style.opacity = '0'; core.svg.style.transition = 'opacity 1.2s';
@@ -1241,6 +1334,7 @@ defineScene({
       await sc.wait(700);
       begin.classList.add('in'); foot.classList.add('in');
       skip.style.display = 'none';
+      await sc.wait(600); title.classList.add('fx-sheen');
     });
   }
 });
@@ -3591,6 +3685,7 @@ const QA = {
 function boot() {
   Clock.start();
   Ambient.init();
+  FX.init();
   Presenter.init();
   // expose a tiny read-only handle for diagnostics/testing
   window.AgenticDemo = Object.freeze({ Presenter, SCENES, AgentOrchestrator, SCENARIOS, ActionPolicyGate, ResponseValidator, MetricsCollector, BusinessRules, Clock });
